@@ -1,6 +1,7 @@
 /**
  * Making the project, installing it and typechecking it, as a builder does in a terminal.
  */
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { parse } from 'yaml';
@@ -70,13 +71,20 @@ export const create: Step = {
     ctx.project = join(ctx.dir, 'my-app');
   },
   async checks(ctx) {
+    // The project's environment in infra/ (Docker Compose, .env); unobase.json only when there is something to say.
     ctx.checkFiles(
       'package.json',
-      'compose.yaml',
-      '.env',
+      'infra/compose.yaml',
+      'infra/.env',
       'db/migrations',
       'backend/package.json',
       'backend/src/main.ts',
+    );
+    ctx.check('no unobase.json: nothing to say', !existsSync(join(ctx.project, 'unobase.json')));
+    // The backend reads only its environment (docs/configuration.md in unobase): main.ts holds no project setting.
+    ctx.check(
+      "the backend's main.ts holds no project setting",
+      !/UB_DB_PORT|UB_BACKEND_PORT|UB_AUTH_SECRET/.test(ctx.readText('backend/src/main.ts')),
     );
     // One version of each library (docs/backend.md, "Versions"). npm: the root package.json has them, a backend lists
     // what it uses at *. pnpm and Yarn: their catalog has them, the root and a backend list catalog:.

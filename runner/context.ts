@@ -119,6 +119,11 @@ export class Context {
     this.log = join(dir, 'commands.log');
   }
 
+  /** Docker Compose on the project's environment: in its infra/ folder (compose.yaml, .env). */
+  compose(args: string, options: { allowFailure?: boolean } = {}): Promise<RunResult> {
+    return this.run(`docker compose ${args}`, { ...options, cwd: join(this.project, 'infra') });
+  }
+
   /** Runs a command through a shell, in the project (or `cwd`); throws {@link CommandFailed} on a non-zero exit. */
   async run(
     command: string,

@@ -11,7 +11,7 @@ export const start: Step = {
   name: 'Start it (unobase up --full)',
   async action(ctx) {
     ctx.onCleanup(async () => {
-      await ctx.run('docker compose --profile full down -v', { allowFailure: true });
+      await ctx.compose('--profile full down -v', { allowFailure: true });
     });
     await ctx.run(ctx.pm.exec('unobase up --full'));
   },
@@ -125,7 +125,7 @@ export const stop: Step = {
     await ctx.cleanup();
   },
   async checks(ctx) {
-    const left = await ctx.run('docker compose --profile full ps -q', { allowFailure: true });
+    const left = await ctx.compose('--profile full ps -q', { allowFailure: true });
     ctx.check('no container left', left.output.trim() === '', left.output.trim());
   },
 };

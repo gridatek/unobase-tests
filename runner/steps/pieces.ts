@@ -33,7 +33,7 @@ export const dev: Step = {
   async action(ctx) {
     const dev = ctx.background('dev', ctx.pm.exec('unobase dev'));
     ctx.onCleanup(async () => {
-      await ctx.run('docker compose --profile full down -v', { allowFailure: true });
+      await ctx.compose('--profile full down -v', { allowFailure: true });
     });
     await ctx.waitFor(`${ctx.backendUrl}/actuator/health`, 180_000, () => dev.output());
     ctx.devProcess = dev;
