@@ -47,7 +47,7 @@ Each step does what the builder does (`action`), then its checks; the first chec
 | Typecheck | The backend typechecks |
 | Start it (`unobase up --full`) | The backend, from its image, is `UP` |
 | Sign up and log in (auth) | A session token; `/auth/me` knows the user, and refuses without a token |
-| An SQL function over RPC (rpc) | `unobase new function`, `migrate`: `/rpc/hello` answers; its TypeScript types |
+| An SQL function over RPC (rpc) | `unobase new function`, `migrate`: `/rpc/hello` answers (anonymous callers too: the function decides); an unknown one is a 404; its TypeScript types |
 | A file up and down (storage) | Listed, downloaded: the same bytes |
 | The admin (`unobase admin`, admin) | The page at `/admin/`, its `config.json`, the API in dev mode |
 | Stop it | No container left |

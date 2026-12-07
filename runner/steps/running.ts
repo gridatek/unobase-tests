@@ -62,8 +62,11 @@ export const rpc: Step = {
       hello.status === 200 && hello.json === 'TODO',
       hello.text,
     );
+    // /rpc is open: a function decides about anonymous callers (ub_auth.user_id() is null), this one answers them.
     const anonymous = await ctx.http('POST', `${ctx.backendUrl}/rpc/hello`, { json: {} });
-    ctx.check('/rpc/hello without a token: 401', anonymous.status === 401, anonymous.status);
+    ctx.check('/rpc/hello answers an anonymous caller too', anonymous.status === 200, anonymous.status);
+    const missing = await ctx.http('POST', `${ctx.backendUrl}/rpc/no_such_function`, { json: {}, auth: true });
+    ctx.check('a function that does not exist: 404', missing.status === 404, missing.status);
     const types = ctx.readText('api-types.ts');
     ctx.check('api-types.ts has hello', types.includes('hello: { args'));
   },
