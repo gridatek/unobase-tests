@@ -3,6 +3,8 @@
  */
 import { join } from 'node:path';
 
+import { parse } from 'yaml';
+
 import { PIECES } from '../testcase.ts';
 import { NotWritten, type Step } from './step.ts';
 
@@ -39,7 +41,12 @@ export const create: Step = {
     }
     await ctx.run(
       `${ctx.pm.dlx} @unobase/cli@${ctx.version} create my-app --framework ${testcase.framework} --with ${testcase.pieces.join(',')}`,
-      { cwd: ctx.dir },
+      {
+        cwd: ctx.dir,
+        // Yarn holds back what is less than a day old; yarn dlx runs outside the project, which exempts @unobase/*.
+        // On a release's first day, builders do the same (docs/cli.md in unobase, "Yarn's minimum age").
+        env: testcase.packageManager === 'yarn' ? { YARN_NPM_MINIMAL_AGE_GATE: '0' } : {},
+      },
     );
     ctx.project = join(ctx.dir, 'my-app');
   },
@@ -52,22 +59,29 @@ export const create: Step = {
       'backend/package.json',
       'backend/src/main.ts',
     );
+    // One version of each library (docs/backend.md, "Versions"). npm: the root package.json has them, a backend lists
+    // what it uses at *. pnpm and Yarn: their catalog has them, the root and a backend list catalog:.
     const root = ctx.readJson('package.json');
-    // One version of each library, the root's; a backend lists what it uses at * (docs/backend.md, "Versions").
-    ctx.check(
-      `the root has @unobase/core ^${ctx.version}`,
-      root.dependencies?.['@unobase/core'] === `^${ctx.version}`,
-      root.dependencies?.['@unobase/core'],
-    );
-    ctx.check(
-      `the root has @unobase/cli ^${ctx.version}`,
-      root.devDependencies?.['@unobase/cli'] === `^${ctx.version}`,
-      root.devDependencies?.['@unobase/cli'],
-    );
+    const catalogFile = { npm: null, pnpm: 'pnpm-workspace.yaml', yarn: '.yarnrc.yml' }[ctx.testcase.packageManager];
+    const versions = catalogFile
+      ? (parse(ctx.readText(catalogFile))?.catalog ?? {})
+      : { ...root.dependencies, ...root.devDependencies };
+    const where = catalogFile ? `${catalogFile}'s catalog` : 'the root';
+    for (const name of ['@unobase/core', '@unobase/cli']) {
+      ctx.check(`${where} has ${name} ^${ctx.version}`, versions[name] === `^${ctx.version}`, versions[name]);
+    }
+    const spec = catalogFile ? 'catalog:' : '*';
+    if (catalogFile) {
+      ctx.check(
+        'the root lists everything at catalog:',
+        Object.values({ ...root.dependencies, ...root.devDependencies }).every((range) => range === 'catalog:'),
+        root.dependencies,
+      );
+    }
     const backend = ctx.readJson('backend/package.json');
     for (const piece of ['core', ...ctx.testcase.pieces]) {
       const range = backend.dependencies?.[`@unobase/${piece}`];
-      ctx.check(`the backend lists @unobase/${piece} at *`, range === '*', range);
+      ctx.check(`the backend lists @unobase/${piece} at ${spec}`, range === spec, range);
     }
     // Only the pieces asked for: `--with` leaves the others out.
     for (const piece of PIECES.filter((p) => !ctx.testcase.pieces.includes(p))) {
@@ -78,7 +92,7 @@ export const create: Step = {
       );
     }
     const adapter = ctx.testcase.framework === 'nestjs' ? 'express' : ctx.testcase.framework;
-    ctx.check(`the backend lists @unobase/${adapter}`, backend.dependencies?.[`@unobase/${adapter}`] === '*');
+    ctx.check(`the backend lists @unobase/${adapter}`, backend.dependencies?.[`@unobase/${adapter}`] === spec);
   },
 };
 
@@ -93,6 +107,16 @@ export const install: Step = {
       const installed = ctx.readJson(`node_modules/@unobase/${piece}/package.json`).version;
       ctx.check(`@unobase/${piece} ${ctx.version} is installed`, installed === ctx.version, installed);
     }
+    // What the backend itself loads: the same copy, not one of its own at another version.
+    const loaded = await ctx.run(
+      `node --input-type=module -e "import { createRequire } from 'node:module'; console.log(createRequire(process.cwd() + '/x.js')('@unobase/core/package.json').version)"`,
+      { cwd: join(ctx.project, 'backend'), allowFailure: true },
+    );
+    ctx.check(
+      `the backend loads @unobase/core ${ctx.version}`,
+      loaded.output.trim() === ctx.version,
+      loaded.output.trim(),
+    );
   },
 };
 

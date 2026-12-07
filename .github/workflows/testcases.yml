@@ -57,8 +57,9 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      # pnpm and yarn, at the versions their own projects pin (packageManager), for the test cases that use them.
-      - run: corepack enable
+      # pnpm and Yarn, at the versions their own projects pin (packageManager), for the test cases that use them.
+      # Outside a project, Yarn 2 and later (Berry), as a Yarn builder has it: corepack's default is Yarn 1, without dlx.
+      - run: corepack enable && corepack install --global yarn@stable
       - run: npm ci --no-audit --no-fund
       - name: Run ${{ matrix.id }}
         run: node runner/run.ts ${{ matrix.id }}

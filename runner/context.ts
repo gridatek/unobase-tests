@@ -38,7 +38,7 @@ export interface PackageManager {
   install: string;
   /** Runs a script of package.json. */
   run: (script: string) => string;
-  /** Runs an installed package's command: npx unobase, pnpm exec unobase, yarn unobase. */
+  /** Runs an installed package's command: npx unobase, pnpm exec unobase, yarn exec unobase. */
   exec: (command: string) => string;
 }
 
@@ -55,11 +55,12 @@ export const PACKAGE_MANAGER: Record<Testcase['packageManager'], PackageManager>
     run: (script) => `pnpm run ${script}`,
     exec: (command) => `pnpm exec ${command}`,
   },
+  // Yarn 2 and later (Berry). In CI (CI=true) Yarn refuses to write a new lockfile: the builder's first install does.
   yarn: {
     dlx: 'yarn dlx',
-    install: 'yarn install',
+    install: 'YARN_ENABLE_IMMUTABLE_INSTALLS=false yarn install',
     run: (script) => `yarn run ${script}`,
-    exec: (command) => `yarn ${command}`,
+    exec: (command) => `yarn exec ${command}`,
   },
 };
 

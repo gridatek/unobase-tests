@@ -42,8 +42,8 @@ Each step does what the builder does (`action`), then its checks; the first chec
 
 | Step | Checks after it |
 |---|---|
-| Create the project (`unobase create`) | First, npm serves every package it needs at that version (right after a release, they come one by one). Its files; the versions in the root `package.json`, `*` in the backend's; only the pieces asked for |
-| Install | Every `@unobase` package at the version tested |
+| Create the project (`unobase create`) | First, npm serves every package it needs at that version (right after a release, they come one by one). Its files; the versions: npm, in the root `package.json` and `*` in the backend's; pnpm and Yarn, in their catalog and `catalog:` in both; only the pieces asked for |
+| Install | Every `@unobase` package at the version tested; the backend loads that `@unobase/core`, not a copy of its own |
 | Typecheck | The backend typechecks |
 | Dev mode (`unobase dev`) | The backend on this machine is `UP`; with openapi, `/openapi.json` and `/docs`; stopping it stops it |
 | Start it (`unobase up --full`) | The backend, from its image, is `UP` |
