@@ -51,7 +51,6 @@ jobs:
         include: ${{ fromJson(needs.list.outputs.matrix) }}
     env:
       UB_TESTS_VERSION: ${{ inputs.version || github.event.client_payload.version || '' }}
-      UB_TESTS_WORKDIR: ${{ runner.temp }}/unobase-tests
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -63,6 +62,9 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: Run ${{ matrix.id }}
         run: node runner/run.ts ${{ matrix.id }}
+        env:
+          # The runner context exists only in steps.
+          UB_TESTS_WORKDIR: ${{ runner.temp }}/unobase-tests
       - name: Keep what it did
         if: failure()
         uses: actions/upload-artifact@v7
