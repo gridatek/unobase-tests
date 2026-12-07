@@ -3,8 +3,8 @@
  * test case's package manager), processes left running, HTTP calls as an app makes them, and the checks.
  */
 import { spawn } from 'node:child_process';
-import { appendFileSync, existsSync, openSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 import type { Testcase } from './testcase.ts';
 
@@ -63,6 +63,17 @@ export const PACKAGE_MANAGER: Record<Testcase['packageManager'], PackageManager>
   },
 };
 
+/** A realtime stream (GET /realtime/events), read as the client reads it: with fetch and the session token. */
+export interface EventStream {
+  /** Its answer's status: 200 when the stream is open. */
+  readonly status: number;
+  /** The events received so far: `event:` and the parsed `data:`. */
+  readonly received: { event: string; data: any }[];
+  /** Waits for an event of this name (`ready`, or an `event` whose data.event is the name); null after the timeout. */
+  waitFor(name: string, timeoutMs: number): Promise<{ event: string; data: any } | null>;
+  close(): void;
+}
+
 /** A process left running (the admin backend…): its output goes to its own log file. */
 export interface Background {
   readonly log: string;
@@ -77,9 +88,15 @@ export class Context {
   token = '';
   /** A file the user uploaded. */
   fileId = '';
+  /** The logged-in user's email address. */
+  email = '';
+  /** `unobase dev`, while it runs. */
+  devProcess: Background | undefined;
   /** The project's backend and admin backend: the ports of a standalone project's block (10100). */
   readonly backendUrl = 'http://localhost:10101';
   readonly adminUrl = 'http://localhost:10108';
+  /** Mailpit, which catches the project's emails (UB_MAIL_PORT): its API. */
+  readonly mailUrl = 'http://localhost:10105';
   readonly testcase: Testcase;
   /** The test case's working folder: empty at the start. */
   readonly dir: string;
@@ -227,6 +244,89 @@ export class Context {
   /** Checks that these files or folders exist, under the project. */
   checkFiles(...paths: string[]): void {
     for (const path of paths) this.check(`${path} exists`, existsSync(join(this.project, path)));
+  }
+
+  /** Writes a file of the project, as the builder does in their editor. */
+  writeText(path: string, content: string): void {
+    const file = join(this.project, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, content);
+    appendFileSync(this.log, `\n(wrote ${path})\n${content}\n`);
+  }
+
+  /** Opens the user's realtime stream on these channels (default: the user's own); closed at the end. */
+  async events(channels?: string[]): Promise<EventStream> {
+    const controller = new AbortController();
+    const url = `${this.backendUrl}/realtime/events${channels ? `?channels=${channels.join(',')}` : ''}`;
+    const response = await fetch(url, {
+      headers: { Authorization: `Bearer ${this.token}`, Accept: 'text/event-stream' },
+      signal: controller.signal,
+    });
+    appendFileSync(this.log, `\nGET ${url} → ${response.status} (a stream)\n`);
+    const received: { event: string; data: any }[] = [];
+    const waiting = new Set<() => void>();
+    if (response.ok && response.body) {
+      void (async () => {
+        const decoder = new TextDecoder();
+        let buffer = '';
+        try {
+          for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+            buffer += decoder.decode(chunk, { stream: true });
+            let end: number;
+            // Messages end with a blank line; lines are `field: value`, comments start with `:`.
+            // Lines may end with \r\n: made \n first.
+            buffer = buffer.replaceAll('\r\n', '\n');
+            while ((end = buffer.indexOf('\n\n')) !== -1) {
+              const message = buffer.slice(0, end);
+              buffer = buffer.slice(end + 2);
+              let event = 'message';
+              let data = '';
+              for (const line of message.split('\n')) {
+                if (line.startsWith('event:')) event = line.slice(6).trim();
+                else if (line.startsWith('data:')) data += line.slice(5).trim();
+              }
+              if (!data) continue;
+              let parsed: unknown = data;
+              try {
+                parsed = JSON.parse(data);
+              } catch {
+                // Kept as text.
+              }
+              received.push({ event, data: parsed });
+              appendFileSync(this.log, `(event ${event}) ${data}\n`);
+              for (const wake of waiting) wake();
+            }
+          }
+        } catch {
+          // Closed.
+        }
+      })();
+    } else {
+      await response.body?.cancel();
+    }
+    const find = (name: string) =>
+      received.find((e) => e.event === name || (e.event === 'event' && e.data?.event === name)) ?? null;
+    const stream: EventStream = {
+      status: response.status,
+      received,
+      async waitFor(name, timeoutMs) {
+        const until = Date.now() + timeoutMs;
+        while (!find(name) && Date.now() < until) {
+          await new Promise<void>((resolve) => {
+            const wake = () => {
+              waiting.delete(wake);
+              resolve();
+            };
+            waiting.add(wake);
+            setTimeout(wake, 500);
+          });
+        }
+        return find(name);
+      },
+      close: () => controller.abort(),
+    };
+    this.onCleanup(async () => stream.close());
+    return stream;
   }
 
   /** A text file of the project: a failed check when it is missing. */

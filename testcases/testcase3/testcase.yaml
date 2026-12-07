@@ -1,0 +1,9 @@
+# A builder who wants only some pieces: Fastify, users, SQL functions and files; no realtime, jobs, email, docs, admin.
+name: npm, standalone, Fastify, auth rpc storage
+packageManager: npm
+monorepo: none
+layout: standalone
+framework: fastify
+pieces: [auth, rpc, storage]
+os: [ubuntu]
+unobase: latest

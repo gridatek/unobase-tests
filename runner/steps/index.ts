@@ -7,17 +7,23 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import type { Testcase } from '../testcase.ts';
+import { dev, email, realtime } from './pieces.ts';
 import { create, install, typecheck } from './project.ts';
 import { admin, auth, rpc, start, stop, storage } from './running.ts';
 import type { Step } from './step.ts';
 
 export async function plan(testcase: Testcase): Promise<Step[]> {
   const has = (piece: Testcase['pieces'][number]) => testcase.pieces.includes(piece);
-  const common = [create, install, typecheck, start];
-  // Signing up needs auth; calling a function or uploading a file needs a user.
+  const common = [create, install, typecheck, dev, start];
+  // Signing up needs auth; calling a function or uploading a file needs a user. The realtime event and the email are
+  // sent by SQL functions the user calls: they need rpc too.
   if (has('auth')) {
     common.push(auth);
-    if (has('rpc')) common.push(rpc);
+    if (has('rpc')) {
+      common.push(rpc);
+      if (has('realtime')) common.push(realtime);
+      if (has('jobs') && has('email')) common.push(email);
+    }
     if (has('storage')) common.push(storage);
     if (has('admin')) common.push(admin);
   }

@@ -42,12 +42,15 @@ Each step does what the builder does (`action`), then its checks; the first chec
 
 | Step | Checks after it |
 |---|---|
-| Create the project (`unobase create`) | Its files; the versions in the root `package.json`, `*` in the backend's |
+| Create the project (`unobase create`) | First, npm serves every package it needs at that version (right after a release, they come one by one). Its files; the versions in the root `package.json`, `*` in the backend's; only the pieces asked for |
 | Install | Every `@unobase` package at the version tested |
 | Typecheck | The backend typechecks |
+| Dev mode (`unobase dev`) | The backend on this machine is `UP`; with openapi, `/openapi.json` and `/docs`; stopping it stops it |
 | Start it (`unobase up --full`) | The backend, from its image, is `UP` |
 | Sign up and log in (auth) | A session token; `/auth/me` knows the user, and refuses without a token |
 | An SQL function over RPC (rpc) | `unobase new function`, `migrate`: `/rpc/hello` answers (anonymous callers too: the function decides); an unknown one is a 404; its TypeScript types |
+| A realtime event (realtime) | A function (`unobase new function`, then written) calls `ub_realtime.notify_user`: the user's stream refuses no token, opens, is `ready`, gets the event with its payload |
+| An email, sent by a job (jobs, email) | A function calls `ub_email.send_to_user`: Mailpit receives it, sent to the user |
 | A file up and down (storage) | Listed, downloaded: the same bytes |
 | The admin (`unobase admin`, admin) | The page at `/admin/`, its `config.json`, the API in dev mode |
 | Stop it | No container left |

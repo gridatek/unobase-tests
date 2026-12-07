@@ -3,6 +3,7 @@
  */
 import { join } from 'node:path';
 
+import { PIECES } from '../testcase.ts';
 import { NotWritten, type Step } from './step.ts';
 
 /** `unobase create`: the project, its backend in the test case's framework, with its pieces. */
@@ -14,6 +15,27 @@ export const create: Step = {
       throw new NotWritten(
         `layout "${testcase.layout}" with monorepo "${testcase.monorepo}": the runner can't make that workspace yet`,
       );
+    }
+    // Right after a release, npm serves each package when it is ready, not all at once: wait for those used.
+    const adapter = testcase.framework === 'nestjs' ? 'express' : testcase.framework;
+    const packages = [
+      'cli',
+      'core',
+      adapter,
+      ...testcase.pieces,
+      ...(testcase.pieces.includes('admin') ? ['admin-backend'] : []),
+    ];
+    const until = Date.now() + 15 * 60_000;
+    for (const name of packages) {
+      while (true) {
+        const found = await ctx.run(`npm view @unobase/${name}@${ctx.version} version --prefer-online`, {
+          cwd: ctx.dir,
+          allowFailure: true,
+        });
+        if (found.code === 0 && found.output.trim() !== '') break;
+        if (Date.now() > until) throw new Error(`npm doesn't serve @unobase/${name}@${ctx.version} after 15 minutes`);
+        await new Promise((r) => setTimeout(r, 20_000));
+      }
     }
     await ctx.run(
       `${ctx.pm.dlx} @unobase/cli@${ctx.version} create my-app --framework ${testcase.framework} --with ${testcase.pieces.join(',')}`,
@@ -46,6 +68,14 @@ export const create: Step = {
     for (const piece of ['core', ...ctx.testcase.pieces]) {
       const range = backend.dependencies?.[`@unobase/${piece}`];
       ctx.check(`the backend lists @unobase/${piece} at *`, range === '*', range);
+    }
+    // Only the pieces asked for: `--with` leaves the others out.
+    for (const piece of PIECES.filter((p) => !ctx.testcase.pieces.includes(p))) {
+      ctx.check(`the backend doesn't list @unobase/${piece}`, !backend.dependencies?.[`@unobase/${piece}`]);
+      ctx.check(
+        `its main.ts doesn't start ${piece}()`,
+        !ctx.readText('backend/src/main.ts').includes(`@unobase/${piece}'`),
+      );
     }
     const adapter = ctx.testcase.framework === 'nestjs' ? 'express' : ctx.testcase.framework;
     ctx.check(`the backend lists @unobase/${adapter}`, backend.dependencies?.[`@unobase/${adapter}`] === '*');

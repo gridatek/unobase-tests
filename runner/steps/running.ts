@@ -34,6 +34,7 @@ export const auth: Step = {
     const login = await ctx.http('POST', `${ctx.backendUrl}/auth/login`, { json: { email, password: PASSWORD } });
     ctx.check('login answers 200', login.status === 200, login.status);
     ctx.token = login.json?.token ?? '';
+    ctx.email = email;
   },
   async checks(ctx) {
     ctx.check('login gives a session token', ctx.token.length > 0);
