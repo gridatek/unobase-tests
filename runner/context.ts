@@ -1,0 +1,259 @@
+/**
+ * What a step gets: the test case, its working folder, commands as the builder types them (through a shell, with the
+ * test case's package manager), processes left running, HTTP calls as an app makes them, and the checks.
+ */
+import { spawn } from 'node:child_process';
+import { appendFileSync, existsSync, openSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import type { Testcase } from './testcase.ts';
+
+/** A check that failed: what was expected, and what was found. */
+export class CheckFailed extends Error {
+  override name = 'CheckFailed';
+}
+
+/** A command that failed: its exit code and output. */
+export class CommandFailed extends Error {
+  override name = 'CommandFailed';
+}
+
+export interface RunResult {
+  code: number;
+  output: string;
+}
+
+export interface HttpResult {
+  status: number;
+  headers: Headers;
+  text: string;
+  /** The body as JSON, or undefined if it isn't. */
+  json: any;
+}
+
+/** The commands of a package manager, as a builder types them. */
+export interface PackageManager {
+  /** Runs a package's command without installing it: npx, pnpm dlx, yarn dlx. */
+  dlx: string;
+  install: string;
+  /** Runs a script of package.json. */
+  run: (script: string) => string;
+  /** Runs an installed package's command: npx unobase, pnpm exec unobase, yarn unobase. */
+  exec: (command: string) => string;
+}
+
+export const PACKAGE_MANAGER: Record<Testcase['packageManager'], PackageManager> = {
+  npm: {
+    dlx: 'npx --yes',
+    install: 'npm install --no-audit --no-fund',
+    run: (script) => `npm run ${script}`,
+    exec: (command) => `npx ${command}`,
+  },
+  pnpm: {
+    dlx: 'pnpm dlx',
+    install: 'pnpm install',
+    run: (script) => `pnpm run ${script}`,
+    exec: (command) => `pnpm exec ${command}`,
+  },
+  yarn: {
+    dlx: 'yarn dlx',
+    install: 'yarn install',
+    run: (script) => `yarn run ${script}`,
+    exec: (command) => `yarn ${command}`,
+  },
+};
+
+/** A process left running (the admin backend…): its output goes to its own log file. */
+export interface Background {
+  readonly log: string;
+  output(): string;
+  stop(): Promise<void>;
+}
+
+export class Context {
+  /** The Unobase project's folder, once a step made it. */
+  project = '';
+  /** A user's session token, once a step logged in. */
+  token = '';
+  /** A file the user uploaded. */
+  fileId = '';
+  /** The project's backend and admin backend: the ports of a standalone project's block (10100). */
+  readonly backendUrl = 'http://localhost:10101';
+  readonly adminUrl = 'http://localhost:10108';
+  readonly testcase: Testcase;
+  /** The test case's working folder: empty at the start. */
+  readonly dir: string;
+  /** The Unobase version it installs: a version, never `latest`. */
+  readonly version: string;
+  /** What the runner shows: one line per check. */
+  readonly say: (line: string) => void;
+  readonly pm: PackageManager;
+  /** Every command's output, in order: <working folder>/commands.log. */
+  readonly log: string;
+  readonly #cleanups: (() => Promise<void>)[] = [];
+
+  constructor(testcase: Testcase, dir: string, version: string, say: (line: string) => void) {
+    this.testcase = testcase;
+    this.dir = dir;
+    this.version = version;
+    this.say = say;
+    this.pm = PACKAGE_MANAGER[testcase.packageManager];
+    this.log = join(dir, 'commands.log');
+  }
+
+  /** Runs a command through a shell, in the project (or `cwd`); throws {@link CommandFailed} on a non-zero exit. */
+  async run(
+    command: string,
+    options: { cwd?: string; env?: NodeJS.ProcessEnv; allowFailure?: boolean; timeoutMs?: number } = {},
+  ): Promise<RunResult> {
+    const cwd = options.cwd ?? (this.project || this.dir);
+    appendFileSync(this.log, `\n$ ${command}    (in ${cwd})\n`);
+    const result = await new Promise<RunResult>((resolve, reject) => {
+      const child = spawn(command, { cwd, env: { ...process.env, ...options.env }, shell: true });
+      let output = '';
+      const keep = (chunk: Buffer) => {
+        output += chunk;
+        appendFileSync(this.log, chunk);
+      };
+      child.stdout.on('data', keep);
+      child.stderr.on('data', keep);
+      const timer = setTimeout(
+        () => {
+          killTree(child.pid);
+          reject(new CommandFailed(`${command}: no end after ${(options.timeoutMs ?? 0) / 1000}s\n${tail(output)}`));
+        },
+        options.timeoutMs ?? 20 * 60_000,
+      );
+      child.on('error', (e) => {
+        clearTimeout(timer);
+        reject(e);
+      });
+      child.on('close', (code) => {
+        clearTimeout(timer);
+        resolve({ code: code ?? 1, output });
+      });
+    });
+    if (result.code !== 0 && !options.allowFailure) {
+      throw new CommandFailed(`${command} failed (exit code ${result.code})\n${tail(result.output)}`);
+    }
+    return result;
+  }
+
+  /** Starts a long-running command (the builder's second terminal); stopped at the end, if not before. */
+  background(name: string, command: string, options: { cwd?: string } = {}): Background {
+    const log = join(this.dir, `${name}.log`);
+    const fd = openSync(log, 'a');
+    // Its own process group (not on Windows), so that stopping it stops what it started.
+    const child = spawn(command, {
+      cwd: options.cwd ?? (this.project || this.dir),
+      shell: true,
+      stdio: ['ignore', fd, fd],
+      detached: process.platform !== 'win32',
+    });
+    const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+    let stopped = false;
+    const background: Background = {
+      log,
+      output: () => (existsSync(log) ? readFileSync(log, 'utf8') : ''),
+      async stop() {
+        if (stopped) return;
+        stopped = true;
+        if (child.exitCode === null) {
+          killTree(child.pid);
+          await Promise.race([exited, new Promise((r) => setTimeout(r, 10_000))]);
+        }
+      },
+    };
+    this.onCleanup(() => background.stop());
+    return background;
+  }
+
+  /** Runs at the end, whatever happened, the last added first: stopping containers, processes. */
+  onCleanup(cleanup: () => Promise<void>): void {
+    this.#cleanups.unshift(cleanup);
+  }
+
+  async cleanup(): Promise<void> {
+    for (const cleanup of this.#cleanups.splice(0)) {
+      await cleanup().catch((e: Error) => this.say(`  (cleanup failed: ${e.message})`));
+    }
+  }
+
+  /** An HTTP call, as an app makes it: JSON or a form; with the session token when `auth` is set. */
+  async http(
+    method: string,
+    url: string,
+    options: { json?: unknown; form?: FormData; auth?: boolean; headers?: Record<string, string> } = {},
+  ): Promise<HttpResult> {
+    const headers: Record<string, string> = { ...options.headers };
+    if (options.auth) headers['Authorization'] = `Bearer ${this.token}`;
+    let body: RequestInit['body'] = options.form;
+    if (options.json !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      body = JSON.stringify(options.json);
+    }
+    const response = await fetch(url, { method, headers, body, redirect: 'manual' });
+    const text = await response.text();
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      json = undefined;
+    }
+    appendFileSync(this.log, `\n${method} ${url} → ${response.status}\n${text.slice(0, 2000)}\n`);
+    return { status: response.status, headers: response.headers, text, json };
+  }
+
+  /** Waits until the URL answers 2xx; throws after the timeout, with `why` when given (a process's log). */
+  async waitFor(url: string, timeoutMs: number, why?: () => string): Promise<void> {
+    const until = Date.now() + timeoutMs;
+    while (Date.now() < until) {
+      const ok = await fetch(url).then(
+        (r) => r.ok,
+        () => false,
+      );
+      if (ok) return;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    throw new CheckFailed(`${url} doesn't answer after ${timeoutMs / 1000}s${why ? `\n${tail(why())}` : ''}`);
+  }
+
+  /** A check: shown when it passes, the step stops when it doesn't (with what was found). */
+  check(what: string, ok: boolean, found?: unknown): void {
+    if (!ok) throw new CheckFailed(found === undefined ? what : `${what}: found ${JSON.stringify(found)}`);
+    this.say(`  ✔ ${what}`);
+  }
+
+  /** Checks that these files or folders exist, under the project. */
+  checkFiles(...paths: string[]): void {
+    for (const path of paths) this.check(`${path} exists`, existsSync(join(this.project, path)));
+  }
+
+  /** A text file of the project: a failed check when it is missing. */
+  readText(path: string): string {
+    const file = join(this.project, path);
+    if (!existsSync(file)) throw new CheckFailed(`${path} is missing`);
+    return readFileSync(file, 'utf8');
+  }
+
+  /** A JSON file of the project. */
+  readJson(path: string): any {
+    return JSON.parse(this.readText(path));
+  }
+}
+
+/** The end of a long output: what a failure shows. */
+export function tail(output: string, lines = 40): string {
+  return output.trimEnd().split('\n').slice(-lines).join('\n');
+}
+
+/** Stops a process and the ones it started. */
+function killTree(pid: number | undefined): void {
+  if (pid === undefined) return;
+  try {
+    if (process.platform === 'win32') spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' });
+    else process.kill(-pid, 'SIGTERM');
+  } catch {
+    // Already gone.
+  }
+}

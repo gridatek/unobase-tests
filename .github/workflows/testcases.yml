@@ -1,0 +1,73 @@
+name: Test cases
+
+# Unobase as builders get it, from npm (README.md): every test case of testcases/, on each of its systems.
+# Runs on changes here, every night (what npm serves changes: a new release, a new version of a library), after a
+# Unobase release (repository_dispatch from klagrida/unobase), and by hand, with a version to test.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '0 4 * * *'
+  repository_dispatch:
+    types: [unobase-released]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Unobase version to test (empty: each test case''s own, latest by default)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  list:
+    name: Find the test cases
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Typecheck the runner
+        run: npm run typecheck
+      - id: list
+        run: echo "matrix=$(node runner/run.ts --list)" >> "$GITHUB_OUTPUT"
+
+  testcase:
+    name: ${{ matrix.id }} (${{ matrix.os }}) — ${{ matrix.name }}
+    needs: list
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.list.outputs.matrix) }}
+    env:
+      UB_TESTS_VERSION: ${{ inputs.version || github.event.client_payload.version || '' }}
+      UB_TESTS_WORKDIR: ${{ runner.temp }}/unobase-tests
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      # pnpm and yarn, at the versions their own projects pin (packageManager), for the test cases that use them.
+      - run: corepack enable
+      - run: npm ci --no-audit --no-fund
+      - name: Run ${{ matrix.id }}
+        run: node runner/run.ts ${{ matrix.id }}
+      - name: Keep what it did
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.id }}-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/unobase-tests/${{ matrix.id }}/*.log
+          if-no-files-found: ignore

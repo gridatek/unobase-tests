@@ -1,0 +1,70 @@
+# unobase-tests
+
+[Unobase](https://github.com/klagrida/unobase) as builders get it: a workspace made with npm, pnpm or yarn, with or without Turborepo or Nx, then Unobase from npm, run and used like an app would, with checks after every step. Unobase's own CI tests its packages before a release; this repository tests what npm serves, after it.
+
+## A test case
+
+A folder of `testcases/`, `testcase1`, `testcase2`…, with its `testcase.yaml`:
+
+```yaml
+name: npm, standalone, Hono, every piece     # what it is, for people: shown in the logs and in CI
+packageManager: npm                          # npm | pnpm | yarn
+monorepo: none                               # none | turbo | nx (default: none)
+layout: standalone                           # standalone: `unobase create` makes the project;
+                                             # workspace: Unobase goes into a workspace the builder made (default: standalone)
+framework: hono                              # hono | express | fastify | nestjs (default: hono)
+pieces: [auth, rpc, storage, admin]          # the backend's pieces (default: all)
+os: [ubuntu]                                 # ubuntu | windows | macos: where CI runs it (default: ubuntu)
+unobase: latest                              # latest, or a version: 0.3.0 (default: latest)
+```
+
+An unknown key or value is an error, before anything runs. A test case may add steps of its own in `steps.ts`, run after the common ones:
+
+```ts
+import type { Step } from '../../runner/steps/step.ts';
+
+export const steps: Step[] = [
+  {
+    name: 'Something only this builder does',
+    async action(ctx) {
+      await ctx.run(ctx.pm.exec('unobase new migration add_orders'));
+    },
+    async checks(ctx) {
+      ctx.checkFiles('db/migrations');
+    },
+  },
+];
+```
+
+## The steps
+
+Each step does what the builder does (`action`), then its checks; the first check that fails stops the test case, and what it started is stopped (containers, processes).
+
+| Step | Checks after it |
+|---|---|
+| Create the project (`unobase create`) | Its files; the versions in the root `package.json`, `*` in the backend's |
+| Install | Every `@unobase` package at the version tested |
+| Typecheck | The backend typechecks |
+| Start it (`unobase up --full`) | The backend, from its image, is `UP` |
+| Sign up and log in (auth) | A session token; `/auth/me` knows the user, and refuses without a token |
+| An SQL function over RPC (rpc) | `unobase new function`, `migrate`: `/rpc/hello` answers; its TypeScript types |
+| A file up and down (storage) | Listed, downloaded: the same bytes |
+| The admin (`unobase admin`, admin) | The page at `/admin/`, its `config.json`, the API in dev mode |
+| Stop it | No container left |
+
+A piece the test case doesn't have, no step for it. Not written yet: workspaces made by the builder (`layout: workspace`, Turborepo, Nx); such a test case fails at its first step, saying so.
+
+## Running them
+
+Needs Node 26, Docker, and for pnpm or yarn `corepack enable`.
+
+```bash
+npm install
+npm test                               # every test case
+node runner/run.ts testcase1           # one
+UB_TESTS_VERSION=0.3.0 npm test        # another Unobase version than the test cases'
+```
+
+Each test case runs in an empty folder of the system's temporary folder (`UB_TESTS_WORKDIR` to choose another): its `commands.log` has every command, HTTP call and output, and each process left running has its own log.
+
+In CI (`.github/workflows/testcases.yml`): on changes here, every night, after a Unobase release (`repository_dispatch`, type `unobase-released`, with `{ "version": "…" }`), and by hand with a version. Each test case on each of its systems is a job of its own; a failure keeps its logs as an artifact.

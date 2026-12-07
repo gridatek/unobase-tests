@@ -1,0 +1,9 @@
+# A builder starts from nothing: npm, no monorepo tool, `unobase create` makes the project.
+name: npm, standalone, Hono, every piece
+packageManager: npm
+monorepo: none
+layout: standalone
+framework: hono
+pieces: [auth, rpc, storage, realtime, jobs, email, openapi, admin]
+os: [ubuntu]
+unobase: latest
