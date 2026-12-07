@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Unobase version to test (empty: each test case''s own, latest by default)'
+        description: 'Unobase version or npm tag to test: 0.3.0, test (empty: each test case''s own, latest by default)'
         required: false
         default: ''
 

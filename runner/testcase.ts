@@ -78,8 +78,8 @@ export function loadTestcase(id: string): Testcase {
   const name = data['name'];
   if (typeof name !== 'string' || name.trim() === '') fail('name is missing: what the test case is, for people');
   const unobase = String(data['unobase'] ?? 'latest');
-  if (unobase !== 'latest' && !/^\d+\.\d+\.\d+/.test(unobase))
-    fail(`unobase must be latest or a version: "${unobase}"`);
+  if (!/^\d+\.\d+\.\d+/.test(unobase) && !/^[a-z][a-z0-9-]*$/.test(unobase))
+    fail(`unobase must be an npm tag (latest, test) or a version: "${unobase}"`);
   const pieces = list('pieces', PIECES, [...PIECES]);
   if (pieces.includes('email') && !pieces.includes('jobs')) fail('pieces: email needs jobs');
 

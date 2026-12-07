@@ -21,11 +21,16 @@ import { listTestcases, loadTestcase, type Testcase } from './testcase.ts';
 const RUNNERS = { ubuntu: 'ubuntu-latest', windows: 'windows-latest', macos: 'macos-latest' } as const;
 const inCi = process.env['GITHUB_ACTIONS'] === 'true';
 
-/** The version a test case installs: never `latest`, so every step checks the same one. */
+/**
+ * The version a test case installs: never an npm tag (`latest`, `test`), the version it points at, so every step checks
+ * the same one.
+ */
 function versionOf(testcase: Testcase): string {
   const wanted = process.env['UB_TESTS_VERSION'] || testcase.unobase;
-  if (wanted !== 'latest') return wanted;
-  return execSync('npm view @unobase/cli version', { encoding: 'utf8' }).trim();
+  if (/^\d+\.\d+\.\d+/.test(wanted)) return wanted;
+  const version = execSync(`npm view @unobase/cli@${wanted} version`, { encoding: 'utf8' }).trim();
+  if (!version) throw new Error(`No @unobase/cli under the npm tag "${wanted}"`);
+  return version;
 }
 
 const seconds = (since: number) => `${Math.round((Date.now() - since) / 1000)}s`;

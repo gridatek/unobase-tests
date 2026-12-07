@@ -15,7 +15,7 @@ layout: standalone                           # standalone: `unobase create` make
 framework: hono                              # hono | express | fastify | nestjs (default: hono)
 pieces: [auth, rpc, storage, admin]          # the backend's pieces (default: all)
 os: [ubuntu]                                 # ubuntu | windows | macos: where CI runs it (default: ubuntu)
-unobase: latest                              # latest, or a version: 0.3.0 (default: latest)
+unobase: latest                              # an npm tag (latest, test) or a version: 0.3.0 (default: latest)
 ```
 
 An unknown key or value is an error, before anything runs. A test case may add steps of its own in `steps.ts`, run after the common ones:
@@ -63,8 +63,9 @@ npm install
 npm test                               # every test case
 node runner/run.ts testcase1           # one
 UB_TESTS_VERSION=0.3.0 npm test        # another Unobase version than the test cases'
+UB_TESTS_VERSION=test npm test         # the test version published last (docs/cli.md in unobase, "Test versions")
 ```
 
 Each test case runs in an empty folder of the system's temporary folder (`UB_TESTS_WORKDIR` to choose another): its `commands.log` has every command, HTTP call and output, and each process left running has its own log.
 
-In CI (`.github/workflows/testcases.yml`): on changes here, every night, after a Unobase release (`repository_dispatch`, type `unobase-released`, with `{ "version": "…" }`), and by hand with a version. Each test case on each of its systems is a job of its own; a failure keeps its logs as an artifact.
+In CI (`.github/workflows/testcases.yml`): on changes here, every night, after a Unobase release (`repository_dispatch`, type `unobase-released`, with `{ "version": "…" }`), and by hand with a version or an npm tag (`test`: the test version published last, `gh workflow run testcases.yml -f version=test`). Each test case on each of its systems is a job of its own; a failure keeps its logs as an artifact.
