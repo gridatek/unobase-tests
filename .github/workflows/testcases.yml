@@ -44,7 +44,8 @@ jobs:
     name: ${{ matrix.id }} (${{ matrix.os }}) — ${{ matrix.name }}
     needs: list
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    # Up to 30 minutes waiting for npm right after a release (runner/steps/project.ts), then the steps.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:

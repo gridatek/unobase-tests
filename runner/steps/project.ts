@@ -5,8 +5,28 @@ import { join } from 'node:path';
 
 import { parse } from 'yaml';
 
+import type { Context } from '../context.ts';
 import { PIECES } from '../testcase.ts';
 import { NotWritten, type Step } from './step.ts';
+
+/** How long the runner waits for npm to serve a version right after its release. */
+const WAIT_MINUTES = 30;
+
+/** Whether npm serves this package at the tested version: listed, and its tarball downloadable. */
+async function served(ctx: Context, name: string): Promise<boolean> {
+  const found = await ctx.run(`npm view @unobase/${name}@${ctx.version} dist.tarball --prefer-online`, {
+    cwd: ctx.dir,
+    allowFailure: true,
+  });
+  const tarball = found.output.trim();
+  if (found.code !== 0 || !tarball.startsWith('https://')) return false;
+  try {
+    const response = await fetch(tarball, { method: 'HEAD', cache: 'no-store' });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
 
 /** `unobase create`: the project, its backend in the test case's framework, with its pieces. */
 export const create: Step = {
@@ -27,15 +47,14 @@ export const create: Step = {
       ...testcase.pieces,
       ...(testcase.pieces.includes('admin') ? ['admin-backend'] : []),
     ];
-    const until = Date.now() + 15 * 60_000;
+    // Its version listed is not enough: its file (the tarball) can answer 404 for a while longer (0.4.0: @unobase/realtime
+    // and @unobase/fastify, about 20 minutes), and the install fails. Both are waited for.
+    const until = Date.now() + WAIT_MINUTES * 60_000;
     for (const name of packages) {
-      while (true) {
-        const found = await ctx.run(`npm view @unobase/${name}@${ctx.version} version --prefer-online`, {
-          cwd: ctx.dir,
-          allowFailure: true,
-        });
-        if (found.code === 0 && found.output.trim() !== '') break;
-        if (Date.now() > until) throw new Error(`npm doesn't serve @unobase/${name}@${ctx.version} after 15 minutes`);
+      while (!(await served(ctx, name))) {
+        if (Date.now() > until) {
+          throw new Error(`npm doesn't serve @unobase/${name}@${ctx.version} after ${WAIT_MINUTES} minutes`);
+        }
         await new Promise((r) => setTimeout(r, 20_000));
       }
     }
