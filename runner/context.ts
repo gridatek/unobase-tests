@@ -6,6 +6,8 @@ import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
+import { parse } from 'yaml';
+
 import type { Testcase } from './testcase.ts';
 
 /** A check that failed: what was expected, and what was found. */
@@ -33,12 +35,12 @@ export interface HttpResult {
 
 /** The commands of a package manager, as a builder types them. */
 export interface PackageManager {
-  /** Runs a package's command without installing it: npx, pnpm dlx, yarn dlx. */
+  /** Runs a package's command without installing it: npx, pnpm dlx, yarn dlx, bunx. */
   dlx: string;
   install: string;
   /** Runs a script of package.json. */
   run: (script: string) => string;
-  /** Runs an installed package's command: npx unobase, pnpm exec unobase, yarn exec unobase. */
+  /** Runs an installed package's command: npx unobase, pnpm exec unobase, yarn exec unobase, bun x unobase. */
   exec: (command: string) => string;
 }
 
@@ -61,6 +63,13 @@ export const PACKAGE_MANAGER: Record<Testcase['packageManager'], PackageManager>
     install: 'YARN_ENABLE_IMMUTABLE_INSTALLS=false yarn install',
     run: (script) => `yarn run ${script}`,
     exec: (command) => `yarn exec ${command}`,
+  },
+  // Bun, the package manager: bun x runs a command written for Node with Node.
+  bun: {
+    dlx: 'bunx',
+    install: 'bun install',
+    run: (script) => `bun run ${script}`,
+    exec: (command) => `bun x ${command}`,
   },
 };
 
@@ -93,11 +102,15 @@ export class Context {
   email = '';
   /** `unobase dev`, while it runs. */
   devProcess: Background | undefined;
-  /** The project's backend and admin backend: the ports of a standalone project's block (10100). */
-  readonly backendUrl = 'http://localhost:10101';
-  readonly adminUrl = 'http://localhost:10108';
-  /** Mailpit, which catches the project's emails (UB_MAIL_PORT): its API. */
-  readonly mailUrl = 'http://localhost:10105';
+  /** The backend run with Node outside dev mode, while it runs. */
+  backendProcess: Background | undefined;
+  /**
+   * The project's backend and admin backend, and Mailpit's API (the emails): at the ports `unobase create` wrote in
+   * unobase/unobase-local.yaml ({@link readPorts}).
+   */
+  backendUrl = '';
+  adminUrl = '';
+  mailUrl = '';
   readonly testcase: Testcase;
   /** The test case's working folder: empty at the start. */
   readonly dir: string;
@@ -119,9 +132,35 @@ export class Context {
     this.log = join(dir, 'commands.log');
   }
 
-  /** Docker Compose on the project's environment: in its infra/ folder (compose.yaml, .env). */
+  /** The ports of this machine, as `unobase create` wrote them in unobase/unobase-local.yaml. */
+  readPorts(): void {
+    const local = (parse(this.readText('unobase/unobase-local.yaml')) ?? {}) as {
+      server?: { port?: number };
+      services?: { admin?: number; mailpit?: number };
+    };
+    const url = (port: number | undefined, key: string) => {
+      if (!port) throw new CheckFailed(`unobase/unobase-local.yaml has no ${key}`);
+      return `http://localhost:${port}`;
+    };
+    this.backendUrl = url(local.server?.port, 'server.port');
+    this.adminUrl = url(local.services?.admin, 'services.admin');
+    this.mailUrl = url(local.services?.mailpit, 'services.mailpit');
+  }
+
+  /** Docker Compose on the project's services, through the unobase command (`unobase compose`). */
   compose(args: string, options: { allowFailure?: boolean } = {}): Promise<RunResult> {
-    return this.run(`docker compose ${args}`, { ...options, cwd: join(this.project, 'infra') });
+    return this.run(this.pm.exec(`unobase compose ${args}`), options);
+  }
+
+  /**
+   * Starts the backend with Node outside dev mode, as a server runs it (the local environment here), and waits for it.
+   * Stops the one running first: it reads the SQL functions when it starts.
+   */
+  async startBackend(): Promise<void> {
+    await this.backendProcess?.stop();
+    const backend = this.background('backend', 'node src/main.ts', { cwd: join(this.project, 'backend') });
+    this.backendProcess = backend;
+    await this.waitFor(`${this.backendUrl}/actuator/health`, 120_000, () => backend.output());
   }
 
   /** Runs a command through a shell, in the project (or `cwd`); throws {@link CommandFailed} on a non-zero exit. */

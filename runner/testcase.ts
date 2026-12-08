@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 import { parse } from 'yaml';
 
-export const PACKAGE_MANAGERS = ['npm', 'pnpm', 'yarn'] as const;
+export const PACKAGE_MANAGERS = ['npm', 'pnpm', 'yarn', 'bun'] as const;
 export const MONOREPOS = ['none', 'turbo', 'nx'] as const;
 export const LAYOUTS = ['standalone', 'workspace'] as const;
 export const FRAMEWORKS = ['hono', 'express', 'fastify', 'nestjs'] as const;

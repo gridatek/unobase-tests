@@ -1,6 +1,6 @@
 # unobase-tests
 
-[Unobase](https://github.com/klagrida/unobase) as builders get it: a workspace made with npm, pnpm or yarn, with or without Turborepo or Nx, then Unobase from npm, run and used like an app would, with checks after every step. Unobase's own CI tests its packages before a release; this repository tests what npm serves, after it.
+[Unobase](https://github.com/klagrida/unobase) as builders get it: a workspace made with npm, pnpm, yarn or bun, with or without Turborepo or Nx, then Unobase from npm, run and used like an app would, with checks after every step. Unobase's own CI tests its packages before a release; this repository tests what npm serves, after it.
 
 ## A test case
 
@@ -8,7 +8,7 @@ A folder of `testcases/`, `testcase1`, `testcase2`…, with its `testcase.yaml`:
 
 ```yaml
 name: npm, standalone, Hono, every piece     # what it is, for people: shown in the logs and in CI
-packageManager: npm                          # npm | pnpm | yarn
+packageManager: npm                          # npm | pnpm | yarn | bun
 monorepo: none                               # none | turbo | nx (default: none)
 layout: standalone                           # standalone: `unobase create` makes the project;
                                              # workspace: Unobase goes into a workspace the builder made (default: standalone)
@@ -42,24 +42,24 @@ Each step does what the builder does (`action`), then its checks; the first chec
 
 | Step | Checks after it |
 |---|---|
-| Create the project (`unobase create`) | First, npm serves every package it needs at that version, listed and downloadable (right after a release, they come one by one; up to 30 minutes). Its files; the versions: npm, in the root `package.json` and `*` in the backend's; pnpm and Yarn, in their catalog and `catalog:` in both; only the pieces asked for |
+| Create the project (`unobase create`) | First, npm serves every package it needs at that version, listed and downloadable (right after a release, they come one by one; up to 30 minutes). Its files: `unobase/unobase.yaml`, `unobase/unobase-local.yaml` (this machine's ports, which the next steps use), `unobase/db/`; the backend's `main.ts` names `unobase.yaml`. The versions: npm, in the root `package.json` and `*` in the backend's; pnpm, Yarn and Bun, in their catalog (Bun's in `package.json`) and `catalog:` in both; only the pieces asked for |
 | Install | Every `@unobase` package at the version tested; the backend loads that `@unobase/core`, not a copy of its own |
 | Typecheck | The backend typechecks |
 | Dev mode (`unobase dev`) | The backend on this machine is `UP`; with openapi, `/openapi.json` and `/docs`; stopping it stops it |
-| Start it (`unobase up --full`) | The backend, from its image, is `UP` |
+| Start it (`unobase up`, then `node src/main.ts`) | The backend, run with Node outside dev mode as a server runs it, is `UP`; restarted after each `unobase migrate` (it reads the functions when it starts) |
 | Sign up and log in (auth) | A session token; `/auth/me` knows the user, and refuses without a token |
 | An SQL function over RPC (rpc) | `unobase new function`, `migrate`: `/rpc/hello` answers (anonymous callers too: the function decides); an unknown one is a 404; its TypeScript types |
 | A realtime event (realtime) | A function (`unobase new function`, then written) calls `ub_realtime.notify_user`: the user's stream refuses no token, opens, is `ready`, gets the event with its payload |
 | An email, sent by a job (jobs, email) | A function calls `ub_email.send_to_user`: Mailpit receives it, sent to the user |
 | A file up and down (storage) | Listed, downloaded: the same bytes |
 | The admin (`unobase admin`, admin) | The page at `/admin/`, its `config.json`, the API in dev mode |
-| Stop it | No container left |
+| Stop it (`unobase db-reset`) | No container left |
 
 A piece the test case doesn't have, no step for it. Not written yet: workspaces made by the builder (`layout: workspace`, Turborepo, Nx); such a test case fails at its first step, saying so.
 
 ## Running them
 
-Needs Node 26, Docker, and for pnpm or yarn `corepack enable`.
+Needs Node 26, Docker, for pnpm or yarn `corepack enable`, and for bun [Bun](https://bun.com) (the package manager: Node runs the backend).
 
 ```bash
 npm install

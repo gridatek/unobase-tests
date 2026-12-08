@@ -61,6 +61,10 @@ jobs:
       # pnpm and Yarn, at the versions their own projects pin (packageManager), for the test cases that use them.
       # Outside a project, Yarn 2 and later (Berry), as a Yarn builder has it: corepack's default is Yarn 1, without dlx.
       - run: corepack enable && corepack install --global yarn@stable
+      # Bun, the package manager of the test cases that use it (Node runs their backend).
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
       - run: npm ci --no-audit --no-fund
       - name: Run ${{ matrix.id }}
         run: node runner/run.ts ${{ matrix.id }}

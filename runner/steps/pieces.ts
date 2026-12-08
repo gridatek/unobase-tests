@@ -12,28 +12,27 @@ import type { Step } from './step.ts';
 /** `unobase new function <name>`, then its file rewritten with this SQL: what the builder writes in their editor. */
 async function writeFunction(ctx: Context, name: string, sql: string): Promise<void> {
   await ctx.run(ctx.pm.exec(`unobase new function ${name}`));
-  const file = readdirSync(join(ctx.project, 'db', 'functions')).find((f) => f.endsWith(`_${name}.sql`));
-  ctx.check(`unobase new function made db/functions/…_${name}.sql`, file !== undefined);
-  ctx.writeText(`db/functions/${file}`, sql);
+  const file = readdirSync(join(ctx.project, 'unobase', 'db', 'functions')).find((f) => f.endsWith(`_${name}.sql`));
+  ctx.check(`unobase new function made unobase/db/functions/…_${name}.sql`, file !== undefined);
+  ctx.writeText(`unobase/db/functions/${file}`, sql);
 }
 
-/** Applies the new SQL, then restarts the backend from its image: in production, it reads the functions once. */
+/** Applies the new SQL, then restarts the backend: outside dev mode, it reads the functions once. */
 async function migrateAndRestart(ctx: Context): Promise<void> {
   await ctx.run(ctx.pm.exec('unobase migrate'));
-  await ctx.run(ctx.pm.exec('unobase up --full'));
-  await ctx.waitFor(`${ctx.backendUrl}/actuator/health`, 120_000);
+  await ctx.startBackend();
 }
 
 /**
  * `unobase dev`: PostgreSQL and the rest in Docker, the backend on this machine in dev mode, as a builder works every
- * day. Dev mode serves the API documentation (openapi). Stopped before the backend runs from its image.
+ * day. Dev mode serves the API documentation (openapi). Stopped before the backend runs outside dev mode.
  */
 export const dev: Step = {
   name: 'Dev mode (unobase dev)',
   async action(ctx) {
     const dev = ctx.background('dev', ctx.pm.exec('unobase dev'));
     ctx.onCleanup(async () => {
-      await ctx.compose('--profile full down -v', { allowFailure: true });
+      await ctx.run(ctx.pm.exec('unobase db-reset'), { allowFailure: true });
     });
     await ctx.waitFor(`${ctx.backendUrl}/actuator/health`, 180_000, () => dev.output());
     ctx.devProcess = dev;
@@ -53,7 +52,7 @@ export const dev: Step = {
     }
     await ctx.devProcess?.stop();
     ctx.devProcess = undefined;
-    // Its port free again, for the backend from its image.
+    // Its port free again, for the backend outside dev mode.
     const until = Date.now() + 30_000;
     while (
       Date.now() < until &&
