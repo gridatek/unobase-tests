@@ -46,6 +46,11 @@ export const auth: Step = {
     ctx.check('/auth/me knows the user', me.status === 200 && String(me.json?.email).startsWith('builder-'), me.json);
     const anonymous = await ctx.http('GET', `${ctx.backendUrl}/auth/me`);
     ctx.check('/auth/me without a token: 401', anonymous.status === 401, anonymous.status);
+    // The builder's own route, through the framework's adapter: the user, and the access rule.
+    const hello = await ctx.http('GET', `${ctx.backendUrl}/custom/hello`, { auth: true });
+    ctx.check("the backend's own route knows the user", hello.json?.hello === ctx.email, hello.text);
+    const closed = await ctx.http('GET', `${ctx.backendUrl}/custom/hello`);
+    ctx.check('its own route without a token: 401', closed.status === 401, closed.status);
   },
 };
 
