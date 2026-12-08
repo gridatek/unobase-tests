@@ -157,10 +157,30 @@ export class Context {
    * Stops the one running first: it reads the SQL functions when it starts.
    */
   async startBackend(): Promise<void> {
-    await this.backendProcess?.stop();
-    const backend = this.background('backend', 'node src/main.ts', { cwd: join(this.project, 'backend') });
+    if (this.backendProcess) {
+      await this.backendProcess.stop();
+      // It stops cleanly, answering until it has: its port free first, else the health check would find the old one.
+      await this.waitUntilDown(`${this.backendUrl}/actuator/health`, 60_000);
+    }
+    // exec: the process stopped is Node itself, not the shell around it (sh -c doesn't always exec).
+    const command = process.platform === 'win32' ? 'node src/main.ts' : 'exec node src/main.ts';
+    const backend = this.background('backend', command, { cwd: join(this.project, 'backend') });
     this.backendProcess = backend;
     await this.waitFor(`${this.backendUrl}/actuator/health`, 120_000, () => backend.output());
+  }
+
+  /** Waits until the URL no longer answers (its process gone); throws after the timeout. */
+  async waitUntilDown(url: string, timeoutMs: number): Promise<void> {
+    const until = Date.now() + timeoutMs;
+    while (Date.now() < until) {
+      const up = await fetch(url).then(
+        () => true,
+        () => false,
+      );
+      if (!up) return;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    throw new CheckFailed(`${url} still answers ${timeoutMs / 1000}s after its process was stopped`);
   }
 
   /** Runs a command through a shell, in the project (or `cwd`); throws {@link CommandFailed} on a non-zero exit. */
