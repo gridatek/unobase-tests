@@ -42,10 +42,11 @@ Each step does what the builder does (`action`), then its checks; the first chec
 
 | Step | Checks after it |
 |---|---|
-| The builder's repository | Its `package.json`, as `npm init` or the editor makes it (`packageManager` for pnpm, Yarn and Bun; Yarn's `.yarnrc.yml`: `nodeLinker: node-modules`, `@unobase/*` exempt from its minimum age). With Nx (`monorepo: nx`, `layout: workspace`): a workspace from `create-nx-workspace` (its empty template, npm), the project in `packages/my-app` with its `package.json` |
+| The builder's repository | Its `package.json`, as `npm init` or the editor makes it (`packageManager` for pnpm, Yarn and Bun; Yarn's `.yarnrc.yml`: `nodeLinker: node-modules`, `@unobase/*` exempt from its minimum age). With Nx (`monorepo: nx`, `layout: workspace`): a workspace from `create-nx-workspace` (its empty template, npm), the project in `packages/my-app` with its `package.json`. With Turborepo (`monorepo: turbo`): a workspace from `create-turbo` (its basic example, npm), the project in `apps/my-app` |
 | Install the packages | First, npm serves every package it needs at that version, listed and downloadable (right after a release, they come one by one; up to 30 minutes). Then the package manager's `add`: `@unobase/core`, the pieces, the adapter, and their libraries (peer dependencies) at the least version each accepts; `@unobase/cli` and TypeScript as dev dependencies. Every `@unobase` package at the version tested, only the pieces asked for. In a monorepo, at its root; with Nx, `@unobase/cli` comes with the plugin (next step) |
 | The Nx plugin (`nx add @unobase/nx`; Nx only) | `@unobase/nx` in the root's `package.json`, registered in `nx.json`; its init generator added `@unobase/cli` (`^` the version tested), installed |
 | Its `unobase/` folder (`unobase init`; with Nx, `nx g @unobase/nx:project packages/my-app` from the root) | `unobase/unobase.yaml` (named after `package.json`), `unobase/unobase-local.yaml` (this machine's ports, which the next steps use), `unobase/db/`; the builder's `package.json` unchanged. With Nx: the generator ran `unobase init` and names the Nx project; no `project.json`; `my-app-unobase` at `packages/my-app/unobase`, its targets the unobase commands. From here, `up`, `migrate`, `db-reset` and `admin` run as `nx run my-app-unobase:<target>` |
+| Its Turborepo tasks (Turborepo only) | The builder adds the unobase commands as scripts of `apps/my-app/package.json` (`"unobase:up": "unobase up"`…) and as tasks of `turbo.json` (never cached, `unobase:admin` persistent), as docs/cli.md in unobase shows: `turbo run unobase:up` runs `unobase up` in `my-app`, uncached; `turbo run unobase:config` prints the project's ports. From here, `up`, `migrate`, `db-reset` and `admin` run as `turbo run unobase:<command> --filter=my-app` |
 | The backend the builder writes, typechecked | `backend/src/main.ts` in the test case's framework with its pieces, as docs/backend.md in unobase shows it (`runner/backend.ts`; NestJS: its SWC hook and a module), and its `tsconfig.json`: it typechecks, and loads the `@unobase/core` tested |
 | Dev mode (`unobase up`, then the backend with `UB_DEV_MODE=true`) | The backend on this machine (`node --watch`) is `UP`; with openapi, `/openapi.json` and `/docs`; stopping it stops it |
 | Start it (`unobase up`, then `node src/main.ts`) | The backend, run with Node outside dev mode as a server runs it, is `UP`; restarted after each `unobase migrate` (it reads the functions when it starts) |
@@ -57,7 +58,7 @@ Each step does what the builder does (`action`), then its checks; the first chec
 | The admin (`unobase admin`, admin) | The page at `/admin/`, its `config.json`, the API in dev mode |
 | Stop it (`unobase db-reset`) | No container left |
 
-A piece the test case doesn't have, no step for it. Not written yet: Turborepo, Nx with another package manager than npm, and `layout: workspace` without Nx; such a test case fails at its first step, saying so.
+A piece the test case doesn't have, no step for it. Not written yet: Nx or Turborepo with another package manager than npm, and `layout: workspace` without either; such a test case fails at its first step, saying so.
 
 ## Running them
 

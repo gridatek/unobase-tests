@@ -2,11 +2,11 @@
  * The builder's repository, the Unobase packages in it, its unobase/ folder (`unobase init`) and the backend the builder
  * writes, typechecked: as a builder does in a terminal and an editor (docs/cli.md and docs/backend.md in unobase).
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ADAPTERS, backendFiles, devLibraries, FRAMEWORK_LIBRARIES } from '../backend.ts';
-import type { Context } from '../context.ts';
+import { type Context, TURBO_TASKS } from '../context.ts';
 import { PIECES } from '../testcase.ts';
 import { NotWritten, type Step } from './step.ts';
 
@@ -85,12 +85,29 @@ async function nxWorkspace(ctx: Context): Promise<void> {
   ctx.writeText('package.json', JSON.stringify({ name: 'my-app', private: true, type: 'module' }, null, 2) + '\n');
 }
 
+/**
+ * A Turborepo workspace as create-turbo makes it (its basic example, npm workspaces in apps/ and packages/), then the
+ * app's folder in it, apps/my-app, with its package.json: the project.
+ */
+async function turboWorkspace(ctx: Context): Promise<void> {
+  if (ctx.testcase.packageManager !== 'npm') {
+    throw new NotWritten(
+      `Turborepo with ${ctx.testcase.packageManager}: the runner makes a Turborepo workspace with npm only, so far`,
+    );
+  }
+  await ctx.run('npx -y create-turbo@latest my-workspace -m npm --no-git', { cwd: ctx.dir });
+  ctx.root = join(ctx.dir, 'my-workspace');
+  ctx.project = join(ctx.root, 'apps', 'my-app');
+  ctx.writeText('package.json', JSON.stringify({ name: 'my-app', private: true, type: 'module' }, null, 2) + '\n');
+}
+
 /** The builder's repository, before Unobase: a package.json, as their package manager's init or their editor makes it. */
 export const repository: Step = {
   name: "The builder's repository",
   async action(ctx) {
     const { testcase } = ctx;
     if (testcase.monorepo === 'nx' && testcase.layout === 'workspace') return nxWorkspace(ctx);
+    if (testcase.monorepo === 'turbo' && testcase.layout === 'workspace') return turboWorkspace(ctx);
     if (testcase.layout === 'workspace' || testcase.monorepo !== 'none') {
       throw new NotWritten(
         `layout "${testcase.layout}" with monorepo "${testcase.monorepo}": the runner can't make that workspace yet`,
@@ -121,6 +138,9 @@ export const repository: Step = {
   async checks(ctx) {
     ctx.checkFiles('package.json');
     if (ctx.testcase.monorepo === 'nx') ctx.check('an Nx workspace: nx.json', existsSync(join(ctx.root, 'nx.json')));
+    if (ctx.testcase.monorepo === 'turbo') {
+      ctx.check('a Turborepo workspace: turbo.json', existsSync(join(ctx.root, 'turbo.json')));
+    }
   },
 };
 
@@ -186,7 +206,8 @@ export const init: Step = {
   name: 'Its unobase/ folder (unobase init; with Nx, nx g @unobase/nx:project from the root)',
   async action(ctx) {
     const command = ctx.testcase.monorepo === 'nx' ? 'nx g @unobase/nx:project packages/my-app' : 'unobase init';
-    ctx.initOutput = (await ctx.run(ctx.pm.exec(command), { cwd: ctx.root })).output;
+    const cwd = ctx.testcase.monorepo === 'nx' ? ctx.root : ctx.project;
+    ctx.initOutput = (await ctx.run(ctx.pm.exec(command), { cwd })).output;
   },
   async checks(ctx) {
     // unobase.yaml, the app's settings; unobase-local.yaml, this machine's; db/, the SQL.
@@ -268,6 +289,47 @@ export const nxPlugin: Step = {
     ctx.check(`@unobase/cli added by its init generator: ^${ctx.version}`, cli === `^${ctx.version}`, cli);
     const installed = ctx.readJson('node_modules/@unobase/cli/package.json', ctx.root).version;
     ctx.check(`@unobase/cli ${ctx.version} is installed`, installed === ctx.version, installed);
+  },
+};
+
+/**
+ * Turborepo has no plugin: the builder adds the unobase commands as scripts of the project's package.json
+ * (`"unobase:up": "unobase up"`…) and as tasks of turbo.json, never cached, the admin persistent (docs/cli.md in
+ * unobase, "Turborepo"). From here, the runner runs them with `turbo run unobase:<command> --filter=my-app`.
+ */
+export const turboTasks: Step = {
+  name: 'Its Turborepo tasks (the builder adds the scripts and turbo.json tasks)',
+  async action(ctx) {
+    const pkg = ctx.readJson('package.json');
+    pkg.scripts = { ...pkg.scripts, ...Object.fromEntries(TURBO_TASKS.map((c) => [`unobase:${c}`, `unobase ${c}`])) };
+    ctx.writeText('package.json', JSON.stringify(pkg, null, 2) + '\n');
+    const file = join(ctx.root, 'turbo.json');
+    const turbo = JSON.parse(readFileSync(file, 'utf8'));
+    for (const c of TURBO_TASKS) {
+      turbo.tasks[`unobase:${c}`] = c === 'admin' ? { cache: false, persistent: true } : { cache: false };
+    }
+    writeFileSync(file, JSON.stringify(turbo, null, 2) + '\n');
+  },
+  async checks(ctx) {
+    const dry = await ctx.run(ctx.pm.exec('turbo run unobase:up unobase:admin --filter=my-app --dry=json'), {
+      cwd: ctx.root,
+    });
+    const tasks: any[] = jsonIn(dry.output).tasks ?? [];
+    const up = tasks.find((t) => t.taskId === 'my-app#unobase:up');
+    const admin = tasks.find((t) => t.taskId === 'my-app#unobase:admin');
+    ctx.check('turbo run unobase:up runs unobase up in my-app', up?.command === 'unobase up', up?.command);
+    ctx.check('never cached', up?.resolvedTaskDefinition?.cache === false, up?.resolvedTaskDefinition);
+    ctx.check(
+      'unobase:admin keeps running (persistent)',
+      admin?.resolvedTaskDefinition?.persistent === true,
+      admin?.resolvedTaskDefinition,
+    );
+    const config = await ctx.run(ctx.unobase('config'), { cwd: ctx.root });
+    ctx.check(
+      `turbo run unobase:config: the backend's port, ${ctx.backendUrl.split(':').pop()}`,
+      config.output.includes(`server.port`) && config.output.includes(ctx.backendUrl.split(':').pop()!),
+      config.output.slice(-1500),
+    );
   },
 };
 

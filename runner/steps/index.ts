@@ -8,14 +8,24 @@ import { pathToFileURL } from 'node:url';
 
 import type { Testcase } from '../testcase.ts';
 import { dev, email, realtime } from './pieces.ts';
-import { backend, init, install, nxPlugin, repository } from './project.ts';
+import { backend, init, install, nxPlugin, repository, turboTasks } from './project.ts';
 import { admin, auth, rpc, start, stop, storage } from './running.ts';
 import type { Step } from './step.ts';
 
 export async function plan(testcase: Testcase): Promise<Step[]> {
   const has = (piece: Testcase['pieces'][number]) => testcase.pieces.includes(piece);
   // With Nx: the plugin first (nx add), then the project from the workspace's root (nx g @unobase/nx:project).
-  const common = [repository, install, ...(testcase.monorepo === 'nx' ? [nxPlugin] : []), init, backend, dev, start];
+  // With Turborepo: the builder's tasks, after unobase init.
+  const common = [
+    repository,
+    install,
+    ...(testcase.monorepo === 'nx' ? [nxPlugin] : []),
+    init,
+    ...(testcase.monorepo === 'turbo' ? [turboTasks] : []),
+    backend,
+    dev,
+    start,
+  ];
   // Signing up needs auth; calling a function or uploading a file needs a user. The realtime event and the email are
   // sent by SQL functions the user calls: they need rpc too.
   if (has('auth')) {

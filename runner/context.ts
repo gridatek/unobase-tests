@@ -84,6 +84,12 @@ export interface Background {
 /** The unobase commands that @unobase/nx makes targets of: with Nx, run as `nx run <project>-unobase:<command>`. */
 const NX_TARGETS = ['up', 'down', 'migrate', 'db-reset', 'admin'];
 
+/**
+ * The unobase commands a Turborepo builder makes tasks of (scripts `unobase:<command>` in the project's package.json,
+ * the tasks in turbo.json): run as `turbo run unobase:<command> --filter=my-app`.
+ */
+export const TURBO_TASKS = ['up', 'down', 'migrate', 'db-reset', 'admin', 'config'];
+
 export class Context {
   /** The Unobase project's folder, once a step made it. */
   project = '';
@@ -146,11 +152,15 @@ export class Context {
 
   /**
    * A unobase command as the builder types it: with Nx, the target @unobase/nx gives the project's unobase/
-   * (`nx run my-app-unobase:up`) when there is one; else the unobase command (`npx unobase up`).
+   * (`nx run my-app-unobase:up`); with Turborepo, the builder's task (`turbo run unobase:up --filter=my-app`); else
+   * the unobase command (`npx unobase up`).
    */
   unobase(command: string): string {
     if (this.testcase.monorepo === 'nx' && NX_TARGETS.includes(command)) {
       return this.pm.exec(`nx run my-app-unobase:${command}`);
+    }
+    if (this.testcase.monorepo === 'turbo' && TURBO_TASKS.includes(command)) {
+      return this.pm.exec(`turbo run unobase:${command} --filter=my-app`);
     }
     return this.pm.exec(`unobase ${command}`);
   }
