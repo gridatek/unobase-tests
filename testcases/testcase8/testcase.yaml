@@ -1,0 +1,11 @@
+# A builder with a Turborepo workspace (create-turbo): `unobase init` in apps/my-app, then the unobase commands as
+# scripts of its package.json and tasks of turbo.json, written by the builder; the services and the migrations through
+# Turborepo (`turbo run unobase:up --filter=my-app`).
+name: npm, Turborepo workspace, Hono, every piece
+packageManager: npm
+monorepo: turbo
+layout: workspace
+framework: hono
+pieces: [auth, rpc, storage, realtime, jobs, email, openapi, admin]
+os: [ubuntu]
+unobase: test                                # until 0.6.0 is released: its test version
