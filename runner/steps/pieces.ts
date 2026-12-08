@@ -19,7 +19,7 @@ async function writeFunction(ctx: Context, name: string, sql: string): Promise<v
 
 /** Applies the new SQL, then restarts the backend: outside dev mode, it reads the functions once. */
 async function migrateAndRestart(ctx: Context): Promise<void> {
-  await ctx.run(ctx.pm.exec('unobase migrate'));
+  await ctx.run(ctx.unobase('migrate'));
   await ctx.startBackend();
 }
 
@@ -32,9 +32,9 @@ export const dev: Step = {
   name: 'Dev mode (unobase up, then the backend with UB_DEV_MODE=true)',
   async action(ctx) {
     ctx.onCleanup(async () => {
-      await ctx.run(ctx.pm.exec('unobase db-reset'), { allowFailure: true });
+      await ctx.run(ctx.unobase('db-reset'), { allowFailure: true });
     });
-    await ctx.run(ctx.pm.exec('unobase up'));
+    await ctx.run(ctx.unobase('up'));
     const dev = ctx.background('dev', 'node --watch src/main.ts', {
       cwd: join(ctx.project, 'backend'),
       env: { UB_DEV_MODE: 'true' },

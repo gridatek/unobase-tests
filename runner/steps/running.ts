@@ -14,9 +14,9 @@ export const start: Step = {
   name: 'Start it (unobase up, then node src/main.ts)',
   async action(ctx) {
     ctx.onCleanup(async () => {
-      await ctx.run(ctx.pm.exec('unobase db-reset'), { allowFailure: true });
+      await ctx.run(ctx.unobase('db-reset'), { allowFailure: true });
     });
-    await ctx.run(ctx.pm.exec('unobase up'));
+    await ctx.run(ctx.unobase('up'));
     await ctx.startBackend();
   },
   async checks(ctx) {
@@ -59,7 +59,7 @@ export const rpc: Step = {
   name: 'An SQL function over RPC (unobase new function, migrate)',
   async action(ctx) {
     await ctx.run(ctx.pm.exec('unobase new function hello'));
-    await ctx.run(ctx.pm.exec('unobase migrate'));
+    await ctx.run(ctx.unobase('migrate'));
     // Outside dev mode, the backend reads the functions when it starts.
     await ctx.startBackend();
     await ctx.run(ctx.pm.exec('unobase api-types --out api-types.ts --name AppFunctions'));
@@ -107,7 +107,7 @@ export const storage: Step = {
 export const admin: Step = {
   name: 'The admin (unobase admin)',
   async action(ctx) {
-    const admin = ctx.background('admin', ctx.pm.exec('unobase admin'));
+    const admin = ctx.background('admin', ctx.unobase('admin'));
     await ctx.waitFor(`${ctx.adminUrl}/actuator/health`, 180_000, () => admin.output());
   },
   async checks(ctx) {

@@ -2,6 +2,7 @@
  * The builder's repository, the Unobase packages in it, its unobase/ folder (`unobase init`) and the backend the builder
  * writes, typechecked: as a builder does in a terminal and an editor (docs/cli.md and docs/backend.md in unobase).
  */
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ADAPTERS, backendFiles, devLibraries, FRAMEWORK_LIBRARIES } from '../backend.ts';
@@ -65,17 +66,38 @@ async function peerLibraries(ctx: Context, packages: string[]): Promise<string[]
   return [...libraries].map(([library, range]) => `${library}@${range}`);
 }
 
+/**
+ * An Nx workspace as create-nx-workspace makes it (its empty template: npm workspaces in packages/), then the app's
+ * folder in it, packages/my-app, with its package.json: the project.
+ */
+async function nxWorkspace(ctx: Context): Promise<void> {
+  if (ctx.testcase.packageManager !== 'npm') {
+    throw new NotWritten(
+      `Nx with ${ctx.testcase.packageManager}: the runner makes an Nx workspace with npm only, so far`,
+    );
+  }
+  await ctx.run(
+    'npx -y create-nx-workspace@latest my-workspace --preset=apps --packageManager=npm --nxCloud=skip --skipGit --interactive=false',
+    { cwd: ctx.dir },
+  );
+  ctx.root = join(ctx.dir, 'my-workspace');
+  ctx.project = join(ctx.root, 'packages', 'my-app');
+  ctx.writeText('package.json', JSON.stringify({ name: 'my-app', private: true, type: 'module' }, null, 2) + '\n');
+}
+
 /** The builder's repository, before Unobase: a package.json, as their package manager's init or their editor makes it. */
 export const repository: Step = {
   name: "The builder's repository",
   async action(ctx) {
     const { testcase } = ctx;
+    if (testcase.monorepo === 'nx' && testcase.layout === 'workspace') return nxWorkspace(ctx);
     if (testcase.layout === 'workspace' || testcase.monorepo !== 'none') {
       throw new NotWritten(
         `layout "${testcase.layout}" with monorepo "${testcase.monorepo}": the runner can't make that workspace yet`,
       );
     }
     ctx.project = join(ctx.dir, 'my-app');
+    ctx.root = ctx.project;
     const pm = testcase.packageManager;
     ctx.writeText(
       'package.json',
@@ -98,6 +120,7 @@ export const repository: Step = {
   },
   async checks(ctx) {
     ctx.checkFiles('package.json');
+    if (ctx.testcase.monorepo === 'nx') ctx.check('an Nx workspace: nx.json', existsSync(join(ctx.root, 'nx.json')));
   },
 };
 
@@ -112,6 +135,7 @@ export const install: Step = {
     // unobase admin runs @unobase/admin-backend, which brings its own @unobase packages (@unobase/hono, whatever the
     // test case's framework): those too.
     const used = new Set([...packages, 'cli']);
+    if (ctx.testcase.monorepo === 'nx') used.add('nx');
     if (ctx.testcase.pieces.includes('admin')) {
       used.add('admin-backend');
       for (const name of await unobaseDependencies(ctx, 'admin-backend')) used.add(name);
@@ -126,22 +150,26 @@ export const install: Step = {
       }
     }
     const libraries = await peerLibraries(ctx, packages);
+    // At the repository's root: in a monorepo, its packages are the root's (one version of each, as Nx has it).
     await ctx.run(
       ctx.pm.add([
         ...packages.map((name) => `@unobase/${name}@${ctx.version}`),
         ...libraries,
         ...FRAMEWORK_LIBRARIES[ctx.testcase.framework],
       ]),
+      { cwd: ctx.root },
     );
-    await ctx.run(ctx.pm.add([`@unobase/cli@${ctx.version}`, ...devLibraries(ctx.testcase.framework)], { dev: true }));
+    await ctx.run(ctx.pm.add([`@unobase/cli@${ctx.version}`, ...devLibraries(ctx.testcase.framework)], { dev: true }), {
+      cwd: ctx.root,
+    });
   },
   async checks(ctx) {
     for (const name of [...backendPackages(ctx), 'cli']) {
-      const installed = ctx.readJson(`node_modules/@unobase/${name}/package.json`).version;
+      const installed = ctx.readJson(`node_modules/@unobase/${name}/package.json`, ctx.root).version;
       ctx.check(`@unobase/${name} ${ctx.version} is installed`, installed === ctx.version, installed);
     }
     // Only the pieces asked for.
-    const pkg = ctx.readJson('package.json');
+    const pkg = ctx.readJson('package.json', ctx.root);
     for (const piece of PIECES.filter((p) => !ctx.testcase.pieces.includes(p))) {
       ctx.check(`package.json doesn't list @unobase/${piece}`, !pkg.dependencies?.[`@unobase/${piece}`]);
     }
@@ -152,7 +180,7 @@ export const install: Step = {
 export const init: Step = {
   name: 'Its unobase/ folder (unobase init)',
   async action(ctx) {
-    await ctx.run(ctx.pm.exec('unobase init'));
+    ctx.initOutput = (await ctx.run(ctx.pm.exec('unobase init'))).output;
   },
   async checks(ctx) {
     // unobase.yaml, the app's settings; unobase-local.yaml, this machine's; db/, the SQL.
@@ -175,6 +203,56 @@ export const init: Step = {
       "the builder's package.json is theirs: no workspaces added",
       pkg.workspaces === undefined,
       pkg.workspaces,
+    );
+    if (ctx.testcase.monorepo === 'nx') {
+      // An Nx workspace without @unobase/nx: init says how to add it, and doesn't touch nx.json.
+      ctx.check('init says: npx nx add @unobase/nx', ctx.initOutput.includes('npx nx add @unobase/nx'), ctx.initOutput);
+      ctx.check('no project.json written', !existsSync(join(ctx.project, 'unobase', 'project.json')));
+    }
+  },
+};
+
+/** The output's JSON: from its first `{` to its last `}` (npm's notices around it). */
+function jsonIn(output: string): any {
+  return JSON.parse(output.slice(output.indexOf('{'), output.lastIndexOf('}') + 1));
+}
+
+/**
+ * `nx add @unobase/nx` (docs/cli.md in unobase, "Nx"): installed, registered in nx.json by its init generator; the
+ * project's unobase/ is then the Nx project my-app-unobase, its targets the unobase commands.
+ */
+export const nxPlugin: Step = {
+  name: 'The Nx plugin (nx add @unobase/nx)',
+  async action(ctx) {
+    await ctx.run(ctx.pm.exec(`nx add @unobase/nx@${ctx.version}`), { cwd: ctx.root });
+  },
+  async checks(ctx) {
+    const pkg = ctx.readJson('package.json', ctx.root);
+    const added = pkg.devDependencies?.['@unobase/nx'] ?? pkg.dependencies?.['@unobase/nx'];
+    ctx.check(`@unobase/nx ${ctx.version} in the root's package.json`, String(added).includes(ctx.version), added);
+    const plugins: (string | { plugin: string })[] = ctx.readJson('nx.json', ctx.root).plugins ?? [];
+    ctx.check(
+      'registered in nx.json',
+      plugins.some((p) => (typeof p === 'string' ? p : p.plugin) === '@unobase/nx'),
+      plugins,
+    );
+    const shown = await ctx.run(ctx.pm.exec('nx show project my-app-unobase --json'), { cwd: ctx.root });
+    const project = jsonIn(shown.output);
+    ctx.check(
+      'the Nx project my-app-unobase, at packages/my-app/unobase',
+      project.root === 'packages/my-app/unobase',
+      project.root,
+    );
+    const targets = Object.keys(project.targets ?? {});
+    ctx.check(
+      'its targets: up, down, migrate, db-reset, admin, config',
+      ['up', 'down', 'migrate', 'db-reset', 'admin', 'config'].every((t) => targets.includes(t)),
+      targets,
+    );
+    ctx.check(
+      'nx run my-app-unobase:up runs unobase up in packages/my-app',
+      project.targets.up.options.command === 'unobase up' && project.targets.up.options.cwd === 'packages/my-app',
+      project.targets.up.options,
     );
   },
 };

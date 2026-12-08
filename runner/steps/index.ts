@@ -8,13 +8,13 @@ import { pathToFileURL } from 'node:url';
 
 import type { Testcase } from '../testcase.ts';
 import { dev, email, realtime } from './pieces.ts';
-import { backend, init, install, repository } from './project.ts';
+import { backend, init, install, nxPlugin, repository } from './project.ts';
 import { admin, auth, rpc, start, stop, storage } from './running.ts';
 import type { Step } from './step.ts';
 
 export async function plan(testcase: Testcase): Promise<Step[]> {
   const has = (piece: Testcase['pieces'][number]) => testcase.pieces.includes(piece);
-  const common = [repository, install, init, backend, dev, start];
+  const common = [repository, install, init, ...(testcase.monorepo === 'nx' ? [nxPlugin] : []), backend, dev, start];
   // Signing up needs auth; calling a function or uploading a file needs a user. The realtime event and the email are
   // sent by SQL functions the user calls: they need rpc too.
   if (has('auth')) {
