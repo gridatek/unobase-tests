@@ -1,5 +1,6 @@
-# A builder with an Nx workspace (create-nx-workspace): `unobase init` in packages/my-app, then `nx add @unobase/nx`;
-# the services and the migrations through Nx (`nx run my-app-unobase:up`), the API types too.
+# A builder with an Nx workspace (create-nx-workspace): `nx add @unobase/nx`, then from the root
+# `nx g @unobase/nx:project packages/my-app`; the services and the migrations through Nx (`nx run my-app-unobase:up`),
+# the API types too.
 name: npm, Nx workspace, Hono, every piece
 packageManager: npm
 monorepo: nx

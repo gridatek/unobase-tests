@@ -14,7 +14,8 @@ import type { Step } from './step.ts';
 
 export async function plan(testcase: Testcase): Promise<Step[]> {
   const has = (piece: Testcase['pieces'][number]) => testcase.pieces.includes(piece);
-  const common = [repository, install, init, ...(testcase.monorepo === 'nx' ? [nxPlugin] : []), backend, dev, start];
+  // With Nx: the plugin first (nx add), then the project from the workspace's root (nx g @unobase/nx:project).
+  const common = [repository, install, ...(testcase.monorepo === 'nx' ? [nxPlugin] : []), init, backend, dev, start];
   // Signing up needs auth; calling a function or uploading a file needs a user. The realtime event and the email are
   // sent by SQL functions the user calls: they need rpc too.
   if (has('auth')) {
