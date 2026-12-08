@@ -24,11 +24,11 @@ export interface Testcase {
   packageManager: (typeof PACKAGE_MANAGERS)[number];
   /** The monorepo tool the builder's workspace uses. */
   monorepo: (typeof MONOREPOS)[number];
-  /** standalone: `unobase create` makes the project; workspace: Unobase goes into a workspace the builder made. */
+  /** standalone: a repository of its own; workspace: Unobase goes into a monorepo the builder made. */
   layout: (typeof LAYOUTS)[number];
-  /** The backend's framework (`--framework`). */
+  /** The framework of the backend the builder writes (runner/backend.ts). */
   framework: (typeof FRAMEWORKS)[number];
-  /** The backend's pieces (`--with`). */
+  /** The backend's pieces: the @unobase packages it installs and starts. */
   pieces: (typeof PIECES)[number][];
   /** Where it runs in CI. */
   os: (typeof SYSTEMS)[number][];

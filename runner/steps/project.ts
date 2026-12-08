@@ -1,16 +1,19 @@
 /**
- * Making the project, installing it and typechecking it, as a builder does in a terminal.
+ * The builder's repository, the Unobase packages in it, its unobase/ folder (`unobase init`) and the backend the builder
+ * writes, typechecked: as a builder does in a terminal and an editor (docs/cli.md and docs/backend.md in unobase).
  */
 import { join } from 'node:path';
 
-import { parse } from 'yaml';
-
+import { ADAPTERS, backendFiles, devLibraries, FRAMEWORK_LIBRARIES } from '../backend.ts';
 import type { Context } from '../context.ts';
 import { PIECES } from '../testcase.ts';
 import { NotWritten, type Step } from './step.ts';
 
 /** How long the runner waits for npm to serve a version right after its release. */
 const WAIT_MINUTES = 30;
+
+/** The versions of the package managers a builder's package.json names (`packageManager`). */
+const PACKAGE_MANAGER_VERSIONS = { pnpm: '12.26.0', yarn: '4.19.0', bun: '1.4.5' } as const;
 
 /** Whether npm serves this package at the tested version: listed, and its tarball downloadable. */
 async function served(ctx: Context, name: string): Promise<boolean> {
@@ -28,9 +31,30 @@ async function served(ctx: Context, name: string): Promise<boolean> {
   }
 }
 
-/** `unobase create`: the project, its backend in the test case's framework, with its pieces. */
-export const create: Step = {
-  name: 'Create the project (unobase create)',
+/** The @unobase packages the builder's backend uses: core, its pieces, its framework's adapter. */
+function backendPackages(ctx: Context): string[] {
+  return ['core', ...ctx.testcase.pieces, ADAPTERS[ctx.testcase.framework]];
+}
+
+/**
+ * The libraries these packages ask for (their peer dependencies), at the versions Unobase tests: the least each one
+ * accepts, `>=1.7.29` installed as `^1.7.29` (docs/backend.md in unobase, "Versions").
+ */
+async function peerLibraries(ctx: Context, packages: string[]): Promise<string[]> {
+  const libraries = new Map<string, string>();
+  for (const name of packages) {
+    const found = await ctx.run(`npm view @unobase/${name}@${ctx.version} peerDependencies --json`, { cwd: ctx.dir });
+    const peers = (found.output.trim() ? JSON.parse(found.output) : {}) as Record<string, string>;
+    for (const [library, range] of Object.entries(peers)) {
+      if (!library.startsWith('@unobase/')) libraries.set(library, range.replace(/^>=\s*/, '^'));
+    }
+  }
+  return [...libraries].map(([library, range]) => `${library}@${range}`);
+}
+
+/** The builder's repository, before Unobase: a package.json, as their package manager's init or their editor makes it. */
+export const repository: Step = {
+  name: "The builder's repository",
   async action(ctx) {
     const { testcase } = ctx;
     if (testcase.layout === 'workspace' || testcase.monorepo !== 'none') {
@@ -38,19 +62,43 @@ export const create: Step = {
         `layout "${testcase.layout}" with monorepo "${testcase.monorepo}": the runner can't make that workspace yet`,
       );
     }
-    // Right after a release, npm serves each package when it is ready, not all at once: wait for those used.
-    const adapter = testcase.framework === 'nestjs' ? 'express' : testcase.framework;
-    const packages = [
-      'cli',
-      'core',
-      adapter,
-      ...testcase.pieces,
-      ...(testcase.pieces.includes('admin') ? ['admin-backend'] : []),
-    ];
-    // Its version listed is not enough: its file (the tarball) can answer 404 for a while longer (0.4.0: @unobase/realtime
+    ctx.project = join(ctx.dir, 'my-app');
+    const pm = testcase.packageManager;
+    ctx.writeText(
+      'package.json',
+      JSON.stringify(
+        {
+          name: 'my-app',
+          private: true,
+          type: 'module',
+          ...(pm === 'npm' ? {} : { packageManager: `${pm}@${PACKAGE_MANAGER_VERSIONS[pm]}` }),
+        },
+        null,
+        2,
+      ) + '\n',
+    );
+    if (pm === 'yarn') {
+      // node_modules, as Node and Docker Compose read them (docs/cli.md in unobase); Unobase's releases install the day
+      // they are out, the rest waits for Yarn's one-day minimum age.
+      ctx.writeText('.yarnrc.yml', "nodeLinker: node-modules\nnpmPreapprovedPackages:\n  - '@unobase/*'\n");
+    }
+  },
+  async checks(ctx) {
+    ctx.checkFiles('package.json');
+  },
+};
+
+/** The packages of the builder's backend and the unobase command, with the package manager's add. */
+export const install: Step = {
+  name: 'Install the packages',
+  async action(ctx) {
+    const packages = backendPackages(ctx);
+    // Right after a release, npm serves each package when it is ready, not all at once: wait for those used. Its
+    // version listed is not enough: its file (the tarball) can answer 404 for a while longer (0.4.0: @unobase/realtime
     // and @unobase/fastify, about 20 minutes), and the install fails. Both are waited for.
+    const used = [...packages, 'cli', ...(ctx.testcase.pieces.includes('admin') ? ['admin-backend'] : [])];
     const until = Date.now() + WAIT_MINUTES * 60_000;
-    for (const name of packages) {
+    for (const name of used) {
       while (!(await served(ctx, name))) {
         if (Date.now() > until) {
           throw new Error(`npm doesn't serve @unobase/${name}@${ctx.version} after ${WAIT_MINUTES} minutes`);
@@ -58,97 +106,72 @@ export const create: Step = {
         await new Promise((r) => setTimeout(r, 20_000));
       }
     }
+    const libraries = await peerLibraries(ctx, packages);
     await ctx.run(
-      `${ctx.pm.dlx} @unobase/cli@${ctx.version} create my-app --framework ${testcase.framework} --with ${testcase.pieces.join(',')}`,
-      {
-        cwd: ctx.dir,
-        // Yarn holds back what is less than a day old; yarn dlx runs outside the project, which exempts @unobase/*.
-        // On a release's first day, builders do the same (docs/cli.md in unobase, "Yarn's minimum age").
-        env: testcase.packageManager === 'yarn' ? { YARN_NPM_MINIMAL_AGE_GATE: '0' } : {},
-      },
+      ctx.pm.add([
+        ...packages.map((name) => `@unobase/${name}@${ctx.version}`),
+        ...libraries,
+        ...FRAMEWORK_LIBRARIES[ctx.testcase.framework],
+      ]),
     );
-    ctx.project = join(ctx.dir, 'my-app');
+    await ctx.run(ctx.pm.add([`@unobase/cli@${ctx.version}`, ...devLibraries(ctx.testcase.framework)], { dev: true }));
   },
   async checks(ctx) {
-    // The Unobase folder: unobase.yaml, the app's settings; unobase-local.yaml, this machine's; db/, the SQL.
-    ctx.checkFiles(
-      'package.json',
-      'unobase/unobase.yaml',
-      'unobase/unobase-local.yaml',
-      'unobase/db/migrations',
-      'unobase/db/seeds/local',
-      'backend/package.json',
-      'backend/src/main.ts',
-    );
-    // The backend reads the project's files itself (docs/configuration.md in unobase): main.ts names unobase.yaml and
-    // holds no setting.
-    const main = ctx.readText('backend/src/main.ts');
-    ctx.check("the backend's main.ts names unobase/unobase.yaml", main.includes("'../../unobase/unobase.yaml'"));
-    ctx.check("the backend's main.ts holds no setting", !/UB_DB_PORT|UB_SERVER_PORT|UB_AUTH_SECRET/.test(main));
-    // This machine's ports, chosen by unobase create, in unobase-local.yaml.
-    ctx.readPorts();
-    ctx.check(`its ports in unobase-local.yaml: the backend at ${ctx.backendUrl}`, ctx.backendUrl !== '');
-    // One version of each library (docs/backend.md, "Versions"). npm: the root package.json has them, a backend lists
-    // what it uses at *. pnpm, Yarn and Bun: their catalog has them, the root and a backend list catalog:.
-    const root = ctx.readJson('package.json');
-    const pm = ctx.testcase.packageManager;
-    const catalogFile = { npm: null, pnpm: 'pnpm-workspace.yaml', yarn: '.yarnrc.yml', bun: 'package.json' }[pm];
-    const versions =
-      pm === 'bun'
-        ? (root.workspaces?.catalog ?? {})
-        : catalogFile
-          ? (parse(ctx.readText(catalogFile))?.catalog ?? {})
-          : { ...root.dependencies, ...root.devDependencies };
-    const where =
-      pm === 'bun'
-        ? "package.json's catalog (workspaces.catalog)"
-        : catalogFile
-          ? `${catalogFile}'s catalog`
-          : 'the root';
-    for (const name of ['@unobase/core', '@unobase/cli']) {
-      ctx.check(`${where} has ${name} ^${ctx.version}`, versions[name] === `^${ctx.version}`, versions[name]);
+    for (const name of [...backendPackages(ctx), 'cli']) {
+      const installed = ctx.readJson(`node_modules/@unobase/${name}/package.json`).version;
+      ctx.check(`@unobase/${name} ${ctx.version} is installed`, installed === ctx.version, installed);
     }
-    const spec = catalogFile ? 'catalog:' : '*';
-    if (pm === 'bun') {
-      ctx.check("Bun's workspaces: the backend", root.workspaces?.packages?.includes('backend'), root.workspaces);
-    }
-    if (catalogFile) {
-      ctx.check(
-        'the root lists everything at catalog:',
-        Object.values({ ...root.dependencies, ...root.devDependencies }).every((range) => range === 'catalog:'),
-        root.dependencies,
-      );
-    }
-    const backend = ctx.readJson('backend/package.json');
-    for (const piece of ['core', ...ctx.testcase.pieces]) {
-      const range = backend.dependencies?.[`@unobase/${piece}`];
-      ctx.check(`the backend lists @unobase/${piece} at ${spec}`, range === spec, range);
-    }
-    // Only the pieces asked for: `--with` leaves the others out.
+    // Only the pieces asked for.
+    const pkg = ctx.readJson('package.json');
     for (const piece of PIECES.filter((p) => !ctx.testcase.pieces.includes(p))) {
-      ctx.check(`the backend doesn't list @unobase/${piece}`, !backend.dependencies?.[`@unobase/${piece}`]);
-      ctx.check(
-        `its main.ts doesn't start ${piece}()`,
-        !ctx.readText('backend/src/main.ts').includes(`@unobase/${piece}'`),
-      );
+      ctx.check(`package.json doesn't list @unobase/${piece}`, !pkg.dependencies?.[`@unobase/${piece}`]);
     }
-    const adapter = ctx.testcase.framework === 'nestjs' ? 'express' : ctx.testcase.framework;
-    ctx.check(`the backend lists @unobase/${adapter}`, backend.dependencies?.[`@unobase/${adapter}`] === spec);
   },
 };
 
-/** The package manager's install, in the project. */
-export const install: Step = {
-  name: 'Install',
+/** `unobase init`: the project's unobase/ folder, and nothing else of the builder's changed. */
+export const init: Step = {
+  name: 'Its unobase/ folder (unobase init)',
   async action(ctx) {
-    await ctx.run(ctx.pm.install);
+    await ctx.run(ctx.pm.exec('unobase init'));
   },
   async checks(ctx) {
-    for (const piece of ['core', 'cli', ...ctx.testcase.pieces]) {
-      const installed = ctx.readJson(`node_modules/@unobase/${piece}/package.json`).version;
-      ctx.check(`@unobase/${piece} ${ctx.version} is installed`, installed === ctx.version, installed);
+    // unobase.yaml, the app's settings; unobase-local.yaml, this machine's; db/, the SQL.
+    ctx.checkFiles(
+      'unobase/unobase.yaml',
+      'unobase/unobase-local.yaml',
+      'unobase/db/migrations',
+      'unobase/db/functions',
+      'unobase/db/seeds/local',
+    );
+    ctx.check(
+      'named after package.json: project: my-app',
+      /^project: my-app$/m.test(ctx.readText('unobase/unobase.yaml')),
+    );
+    // This machine's ports, chosen by unobase init, in unobase-local.yaml.
+    ctx.readPorts();
+    ctx.check(`its ports in unobase-local.yaml: the backend at ${ctx.backendUrl}`, ctx.backendUrl !== '');
+    const pkg = ctx.readJson('package.json');
+    ctx.check(
+      "the builder's package.json is theirs: no workspaces added",
+      pkg.workspaces === undefined,
+      pkg.workspaces,
+    );
+  },
+};
+
+/** The backend the builder writes (runner/backend.ts, from docs/backend.md), typechecked against the packages' types. */
+export const backend: Step = {
+  name: 'The backend the builder writes, typechecked',
+  async action(ctx) {
+    for (const [path, content] of Object.entries(backendFiles(ctx.testcase.framework, ctx.testcase.pieces))) {
+      ctx.writeText(path, content);
     }
-    // What the backend itself loads: the same copy, not one of its own at another version.
+    await ctx.run(ctx.pm.exec('tsc -p backend/tsconfig.json'));
+  },
+  async checks(ctx) {
+    ctx.check('the backend typechecks', true);
+    // What the backend loads: the repository's copy of @unobase/core, at the version tested.
     const loaded = await ctx.run(
       `node --input-type=module -e "import { createRequire } from 'node:module'; console.log(createRequire(process.cwd() + '/x.js')('@unobase/core/package.json').version)"`,
       { cwd: join(ctx.project, 'backend'), allowFailure: true },
@@ -158,16 +181,5 @@ export const install: Step = {
       loaded.output.trim() === ctx.version,
       loaded.output.trim(),
     );
-  },
-};
-
-/** The project's typecheck script: the backend's TypeScript against the packages' types. */
-export const typecheck: Step = {
-  name: 'Typecheck',
-  async action(ctx) {
-    await ctx.run(ctx.pm.run('typecheck'));
-  },
-  async checks(ctx) {
-    ctx.check('the backend typechecks', true);
   },
 };

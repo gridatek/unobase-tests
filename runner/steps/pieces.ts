@@ -1,5 +1,5 @@
 /**
- * The pieces a builder uses from SQL and in dev mode: `unobase dev` with the API documentation (openapi), an event on
+ * The pieces a builder uses from SQL and in dev mode: the backend in dev mode with the API documentation (openapi), an event on
  * the user's realtime stream (realtime), an email sent by a background job (jobs, email). Each SQL function is made as
  * the builder makes it: `unobase new function`, then its body written, then `unobase migrate`.
  */
@@ -24,15 +24,20 @@ async function migrateAndRestart(ctx: Context): Promise<void> {
 }
 
 /**
- * `unobase dev`: PostgreSQL and the rest in Docker, the backend on this machine in dev mode, as a builder works every
- * day. Dev mode serves the API documentation (openapi). Stopped before the backend runs outside dev mode.
+ * `unobase up`, PostgreSQL and the rest in Docker, then the backend on this machine in dev mode
+ * (`UB_DEV_MODE=true node --watch src/main.ts`), as a builder works every day. Dev mode serves the API documentation
+ * (openapi). Stopped before the backend runs outside dev mode.
  */
 export const dev: Step = {
-  name: 'Dev mode (unobase dev)',
+  name: 'Dev mode (unobase up, then the backend with UB_DEV_MODE=true)',
   async action(ctx) {
-    const dev = ctx.background('dev', ctx.pm.exec('unobase dev'));
     ctx.onCleanup(async () => {
       await ctx.run(ctx.pm.exec('unobase db-reset'), { allowFailure: true });
+    });
+    await ctx.run(ctx.pm.exec('unobase up'));
+    const dev = ctx.background('dev', 'node --watch src/main.ts', {
+      cwd: join(ctx.project, 'backend'),
+      env: { UB_DEV_MODE: 'true' },
     });
     await ctx.waitFor(`${ctx.backendUrl}/actuator/health`, 180_000, () => dev.output());
     ctx.devProcess = dev;
@@ -67,7 +72,7 @@ export const dev: Step = {
       () => true,
       () => false,
     );
-    ctx.check('stopping unobase dev stops the backend', !stillUp);
+    ctx.check('stopping it stops the backend', !stillUp);
   },
 };
 

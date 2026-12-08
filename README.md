@@ -10,10 +10,10 @@ A folder of `testcases/`, `testcase1`, `testcase2`…, with its `testcase.yaml`:
 name: npm, standalone, Hono, every piece     # what it is, for people: shown in the logs and in CI
 packageManager: npm                          # npm | pnpm | yarn | bun
 monorepo: none                               # none | turbo | nx (default: none)
-layout: standalone                           # standalone: `unobase create` makes the project;
-                                             # workspace: Unobase goes into a workspace the builder made (default: standalone)
-framework: hono                              # hono | express | fastify | nestjs (default: hono)
-pieces: [auth, rpc, storage, admin]          # the backend's pieces (default: all)
+layout: standalone                           # standalone: a repository of its own;
+                                             # workspace: Unobase goes into a monorepo the builder made (default: standalone)
+framework: hono                              # the backend the builder writes: hono | express | fastify | nestjs (default: hono)
+pieces: [auth, rpc, storage, admin]          # its pieces, the @unobase packages it installs (default: all)
 os: [ubuntu]                                 # ubuntu | windows | macos: where CI runs it (default: ubuntu)
 unobase: latest                              # an npm tag (latest, test) or a version: 0.3.0 (default: latest)
 ```
@@ -42,12 +42,13 @@ Each step does what the builder does (`action`), then its checks; the first chec
 
 | Step | Checks after it |
 |---|---|
-| Create the project (`unobase create`) | First, npm serves every package it needs at that version, listed and downloadable (right after a release, they come one by one; up to 30 minutes). Its files: `unobase/unobase.yaml`, `unobase/unobase-local.yaml` (this machine's ports, which the next steps use), `unobase/db/`; the backend's `main.ts` names `unobase.yaml`. The versions: npm, in the root `package.json` and `*` in the backend's; pnpm, Yarn and Bun, in their catalog (Bun's in `package.json`) and `catalog:` in both; only the pieces asked for |
-| Install | Every `@unobase` package at the version tested; the backend loads that `@unobase/core`, not a copy of its own |
-| Typecheck | The backend typechecks |
-| Dev mode (`unobase dev`) | The backend on this machine is `UP`; with openapi, `/openapi.json` and `/docs`; stopping it stops it |
+| The builder's repository | Its `package.json`, as `npm init` or the editor makes it (`packageManager` for pnpm, Yarn and Bun; Yarn's `.yarnrc.yml`: `nodeLinker: node-modules`, `@unobase/*` exempt from its minimum age) |
+| Install the packages | First, npm serves every package it needs at that version, listed and downloadable (right after a release, they come one by one; up to 30 minutes). Then the package manager's `add`: `@unobase/core`, the pieces, the adapter, and their libraries (peer dependencies) at the least version each accepts; `@unobase/cli` and TypeScript as dev dependencies. Every `@unobase` package at the version tested, only the pieces asked for |
+| Its `unobase/` folder (`unobase init`) | `unobase/unobase.yaml` (named after `package.json`), `unobase/unobase-local.yaml` (this machine's ports, which the next steps use), `unobase/db/`; the builder's `package.json` unchanged |
+| The backend the builder writes, typechecked | `backend/src/main.ts` in the test case's framework with its pieces, as docs/backend.md in unobase shows it (`runner/backend.ts`; NestJS: its SWC hook and a module), and its `tsconfig.json`: it typechecks, and loads the `@unobase/core` tested |
+| Dev mode (`unobase up`, then the backend with `UB_DEV_MODE=true`) | The backend on this machine (`node --watch`) is `UP`; with openapi, `/openapi.json` and `/docs`; stopping it stops it |
 | Start it (`unobase up`, then `node src/main.ts`) | The backend, run with Node outside dev mode as a server runs it, is `UP`; restarted after each `unobase migrate` (it reads the functions when it starts) |
-| Sign up and log in (auth) | A session token; `/auth/me` knows the user, and refuses without a token |
+| Sign up and log in (auth) | A session token; `/auth/me` knows the user, and refuses without a token; the backend's own route (`/custom/hello`, through the adapter) knows the user, and refuses without a token |
 | An SQL function over RPC (rpc) | `unobase new function`, `migrate`: `/rpc/hello` answers (anonymous callers too: the function decides); an unknown one is a 404; its TypeScript types |
 | A realtime event (realtime) | A function (`unobase new function`, then written) calls `ub_realtime.notify_user`: the user's stream refuses no token, opens, is `ready`, gets the event with its payload |
 | An email, sent by a job (jobs, email) | A function calls `ub_email.send_to_user`: Mailpit receives it, sent to the user |

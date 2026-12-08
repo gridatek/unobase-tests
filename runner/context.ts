@@ -35,40 +35,30 @@ export interface HttpResult {
 
 /** The commands of a package manager, as a builder types them. */
 export interface PackageManager {
-  /** Runs a package's command without installing it: npx, pnpm dlx, yarn dlx, bunx. */
-  dlx: string;
-  install: string;
-  /** Runs a script of package.json. */
-  run: (script: string) => string;
+  /** Adds packages to the project's package.json, and installs them: dependencies, or dev dependencies. */
+  add: (packages: string[], options?: { dev?: boolean }) => string;
   /** Runs an installed package's command: npx unobase, pnpm exec unobase, yarn exec unobase, bun x unobase. */
   exec: (command: string) => string;
 }
 
 export const PACKAGE_MANAGER: Record<Testcase['packageManager'], PackageManager> = {
   npm: {
-    dlx: 'npx --yes',
-    install: 'npm install --no-audit --no-fund',
-    run: (script) => `npm run ${script}`,
+    add: (packages, options) => `npm install --no-audit --no-fund${options?.dev ? ' -D' : ''} ${packages.join(' ')}`,
     exec: (command) => `npx ${command}`,
   },
   pnpm: {
-    dlx: 'pnpm dlx',
-    install: 'pnpm install',
-    run: (script) => `pnpm run ${script}`,
+    add: (packages, options) => `pnpm add${options?.dev ? ' -D' : ''} ${packages.join(' ')}`,
     exec: (command) => `pnpm exec ${command}`,
   },
-  // Yarn 2 and later (Berry). In CI (CI=true) Yarn refuses to write a new lockfile: the builder's first install does.
+  // Yarn 2 and later (Berry). In CI (CI=true) Yarn refuses to change the lockfile: the builder's add does.
   yarn: {
-    dlx: 'yarn dlx',
-    install: 'YARN_ENABLE_IMMUTABLE_INSTALLS=false yarn install',
-    run: (script) => `yarn run ${script}`,
+    add: (packages, options) =>
+      `YARN_ENABLE_IMMUTABLE_INSTALLS=false yarn add${options?.dev ? ' -D' : ''} ${packages.join(' ')}`,
     exec: (command) => `yarn exec ${command}`,
   },
   // Bun, the package manager: bun x runs a command written for Node with Node.
   bun: {
-    dlx: 'bunx',
-    install: 'bun install',
-    run: (script) => `bun run ${script}`,
+    add: (packages, options) => `bun add${options?.dev ? ' -D' : ''} ${packages.join(' ')}`,
     exec: (command) => `bun x ${command}`,
   },
 };
@@ -100,12 +90,12 @@ export class Context {
   fileId = '';
   /** The logged-in user's email address. */
   email = '';
-  /** `unobase dev`, while it runs. */
+  /** The backend in dev mode (`node --watch`), while it runs. */
   devProcess: Background | undefined;
   /** The backend run with Node outside dev mode, while it runs. */
   backendProcess: Background | undefined;
   /**
-   * The project's backend and admin backend, and Mailpit's API (the emails): at the ports `unobase create` wrote in
+   * The project's backend and admin backend, and Mailpit's API (the emails): at the ports `unobase init` wrote in
    * unobase/unobase-local.yaml ({@link readPorts}).
    */
   backendUrl = '';
@@ -132,7 +122,7 @@ export class Context {
     this.log = join(dir, 'commands.log');
   }
 
-  /** The ports of this machine, as `unobase create` wrote them in unobase/unobase-local.yaml. */
+  /** The ports of this machine, as `unobase init` wrote them in unobase/unobase-local.yaml. */
   readPorts(): void {
     const local = (parse(this.readText('unobase/unobase-local.yaml')) ?? {}) as {
       server?: { port?: number };
@@ -222,12 +212,13 @@ export class Context {
   }
 
   /** Starts a long-running command (the builder's second terminal); stopped at the end, if not before. */
-  background(name: string, command: string, options: { cwd?: string } = {}): Background {
+  background(name: string, command: string, options: { cwd?: string; env?: NodeJS.ProcessEnv } = {}): Background {
     const log = join(this.dir, `${name}.log`);
     const fd = openSync(log, 'a');
     // Its own process group (not on Windows), so that stopping it stops what it started.
     const child = spawn(command, {
       cwd: options.cwd ?? (this.project || this.dir),
+      env: { ...process.env, ...options.env },
       shell: true,
       stdio: ['ignore', fd, fd],
       detached: process.platform !== 'win32',
