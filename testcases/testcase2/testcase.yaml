@@ -6,4 +6,4 @@ layout: standalone
 framework: express
 pieces: [auth, rpc, storage, realtime, jobs, email, openapi, admin]
 os: [ubuntu]
-unobase: test                                # until 0.6.0 is released: its test version
+unobase: latest
