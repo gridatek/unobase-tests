@@ -81,9 +81,16 @@ export interface Background {
   stop(): Promise<void>;
 }
 
+/** The unobase commands that @unobase/nx makes targets of: with Nx, run as `nx run <project>-unobase:<command>`. */
+const NX_TARGETS = ['up', 'down', 'migrate', 'db-reset', 'admin'];
+
 export class Context {
   /** The Unobase project's folder, once a step made it. */
   project = '';
+  /** The builder's repository: the project's folder, or the monorepo's root around it (Nx). */
+  root = '';
+  /** What `unobase init` printed: its next steps. */
+  initOutput = '';
   /** A user's session token, once a step logged in. */
   token = '';
   /** A file the user uploaded. */
@@ -135,6 +142,17 @@ export class Context {
     this.backendUrl = url(local.server?.port, 'server.port');
     this.adminUrl = url(local.services?.admin, 'services.admin');
     this.mailUrl = url(local.services?.mailpit, 'services.mailpit');
+  }
+
+  /**
+   * A unobase command as the builder types it: with Nx, the target @unobase/nx gives the project's unobase/
+   * (`nx run my-app-unobase:up`) when there is one; else the unobase command (`npx unobase up`).
+   */
+  unobase(command: string): string {
+    if (this.testcase.monorepo === 'nx' && NX_TARGETS.includes(command)) {
+      return this.pm.exec(`nx run my-app-unobase:${command}`);
+    }
+    return this.pm.exec(`unobase ${command}`);
   }
 
   /** Docker Compose on the project's services, through the unobase command (`unobase compose`). */
@@ -385,16 +403,16 @@ export class Context {
     return stream;
   }
 
-  /** A text file of the project: a failed check when it is missing. */
-  readText(path: string): string {
-    const file = join(this.project, path);
+  /** A text file of the project (or of `from`, the repository's root…): a failed check when it is missing. */
+  readText(path: string, from = this.project): string {
+    const file = join(from, path);
     if (!existsSync(file)) throw new CheckFailed(`${path} is missing`);
     return readFileSync(file, 'utf8');
   }
 
-  /** A JSON file of the project. */
-  readJson(path: string): any {
-    return JSON.parse(this.readText(path));
+  /** A JSON file of the project (or of `from`). */
+  readJson(path: string, from = this.project): any {
+    return JSON.parse(this.readText(path, from));
   }
 }
 
