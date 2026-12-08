@@ -1,3 +1,4 @@
 node_modules
 # A folder for the test cases to run in, if chosen here (UB_TESTS_WORKDIR=work)
 work
+.idea/
