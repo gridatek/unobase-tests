@@ -159,12 +159,12 @@ export const install: Step = {
       ]),
       { cwd: ctx.root },
     );
-    await ctx.run(ctx.pm.add([`@unobase/cli@${ctx.version}`, ...devLibraries(ctx.testcase.framework)], { dev: true }), {
-      cwd: ctx.root,
-    });
+    // With Nx, @unobase/cli comes with the plugin: nx add @unobase/nx adds it (the next step).
+    const cli = ctx.testcase.monorepo === 'nx' ? [] : [`@unobase/cli@${ctx.version}`];
+    await ctx.run(ctx.pm.add([...cli, ...devLibraries(ctx.testcase.framework)], { dev: true }), { cwd: ctx.root });
   },
   async checks(ctx) {
-    for (const name of [...backendPackages(ctx), 'cli']) {
+    for (const name of [...backendPackages(ctx), ...(ctx.testcase.monorepo === 'nx' ? [] : ['cli'])]) {
       const installed = ctx.readJson(`node_modules/@unobase/${name}/package.json`, ctx.root).version;
       ctx.check(`@unobase/${name} ${ctx.version} is installed`, installed === ctx.version, installed);
     }
@@ -176,11 +176,17 @@ export const install: Step = {
   },
 };
 
+/** The output's JSON: from its first `{` to its last `}` (npm's notices around it). */
+function jsonIn(output: string): any {
+  return JSON.parse(output.slice(output.indexOf('{'), output.lastIndexOf('}') + 1));
+}
+
 /** `unobase init`: the project's unobase/ folder, and nothing else of the builder's changed. */
 export const init: Step = {
-  name: 'Its unobase/ folder (unobase init)',
+  name: 'Its unobase/ folder (unobase init; with Nx, nx g @unobase/nx:project from the root)',
   async action(ctx) {
-    ctx.initOutput = (await ctx.run(ctx.pm.exec('unobase init'))).output;
+    const command = ctx.testcase.monorepo === 'nx' ? 'nx g @unobase/nx:project packages/my-app' : 'unobase init';
+    ctx.initOutput = (await ctx.run(ctx.pm.exec(command), { cwd: ctx.root })).output;
   },
   async checks(ctx) {
     // unobase.yaml, the app's settings; unobase-local.yaml, this machine's; db/, the SQL.
@@ -205,21 +211,43 @@ export const init: Step = {
       pkg.workspaces,
     );
     if (ctx.testcase.monorepo === 'nx') {
-      // An Nx workspace without @unobase/nx: init says how to add it, and doesn't touch nx.json.
-      ctx.check('init says: npx nx add @unobase/nx', ctx.initOutput.includes('npx nx add @unobase/nx'), ctx.initOutput);
+      // The generator ran unobase init (its output), and says which Nx project it is; no project.json written.
+      ctx.check(
+        'unobase init ran: Created unobase/ for my-app',
+        ctx.initOutput.includes('Created unobase/ for my-app'),
+        ctx.initOutput,
+      );
+      ctx.check(
+        'it names the Nx project: my-app-unobase',
+        ctx.initOutput.includes('Nx: the project my-app-unobase'),
+        ctx.initOutput,
+      );
       ctx.check('no project.json written', !existsSync(join(ctx.project, 'unobase', 'project.json')));
+      const shown = await ctx.run(ctx.pm.exec('nx show project my-app-unobase --json'), { cwd: ctx.root });
+      const project = jsonIn(shown.output);
+      ctx.check(
+        'the Nx project my-app-unobase, at packages/my-app/unobase',
+        project.root === 'packages/my-app/unobase',
+        project.root,
+      );
+      const targets = Object.keys(project.targets ?? {});
+      ctx.check(
+        'its targets: up, down, migrate, db-reset, admin, config',
+        ['up', 'down', 'migrate', 'db-reset', 'admin', 'config'].every((t) => targets.includes(t)),
+        targets,
+      );
+      ctx.check(
+        'nx run my-app-unobase:up runs unobase up in packages/my-app',
+        project.targets.up.options.command === 'unobase up' && project.targets.up.options.cwd === 'packages/my-app',
+        project.targets.up.options,
+      );
     }
   },
 };
 
-/** The output's JSON: from its first `{` to its last `}` (npm's notices around it). */
-function jsonIn(output: string): any {
-  return JSON.parse(output.slice(output.indexOf('{'), output.lastIndexOf('}') + 1));
-}
-
 /**
- * `nx add @unobase/nx` (docs/cli.md in unobase, "Nx"): installed, registered in nx.json by its init generator; the
- * project's unobase/ is then the Nx project my-app-unobase, its targets the unobase commands.
+ * `nx add @unobase/nx` (docs/cli.md in unobase, "Nx"): installed; its init generator registers it in nx.json and adds
+ * @unobase/cli, which the workspace doesn't have yet, at the plugin's version.
  */
 export const nxPlugin: Step = {
   name: 'The Nx plugin (nx add @unobase/nx)',
@@ -236,24 +264,10 @@ export const nxPlugin: Step = {
       plugins.some((p) => (typeof p === 'string' ? p : p.plugin) === '@unobase/nx'),
       plugins,
     );
-    const shown = await ctx.run(ctx.pm.exec('nx show project my-app-unobase --json'), { cwd: ctx.root });
-    const project = jsonIn(shown.output);
-    ctx.check(
-      'the Nx project my-app-unobase, at packages/my-app/unobase',
-      project.root === 'packages/my-app/unobase',
-      project.root,
-    );
-    const targets = Object.keys(project.targets ?? {});
-    ctx.check(
-      'its targets: up, down, migrate, db-reset, admin, config',
-      ['up', 'down', 'migrate', 'db-reset', 'admin', 'config'].every((t) => targets.includes(t)),
-      targets,
-    );
-    ctx.check(
-      'nx run my-app-unobase:up runs unobase up in packages/my-app',
-      project.targets.up.options.command === 'unobase up' && project.targets.up.options.cwd === 'packages/my-app',
-      project.targets.up.options,
-    );
+    const cli = pkg.devDependencies?.['@unobase/cli'];
+    ctx.check(`@unobase/cli added by its init generator: ^${ctx.version}`, cli === `^${ctx.version}`, cli);
+    const installed = ctx.readJson('node_modules/@unobase/cli/package.json', ctx.root).version;
+    ctx.check(`@unobase/cli ${ctx.version} is installed`, installed === ctx.version, installed);
   },
 };
 
