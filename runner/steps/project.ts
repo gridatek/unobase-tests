@@ -1,7 +1,6 @@
 /**
  * Making the project, installing it and typechecking it, as a builder does in a terminal.
  */
-import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { parse } from 'yaml';
@@ -71,33 +70,48 @@ export const create: Step = {
     ctx.project = join(ctx.dir, 'my-app');
   },
   async checks(ctx) {
-    // The project's environment in infra/ (Docker Compose, .env); unobase.json only when there is something to say.
+    // The Unobase folder: unobase.yaml, the app's settings; unobase-local.yaml, this machine's; db/, the SQL.
     ctx.checkFiles(
       'package.json',
-      'infra/compose.yaml',
-      'infra/.env',
-      'db/migrations',
+      'unobase/unobase.yaml',
+      'unobase/unobase-local.yaml',
+      'unobase/db/migrations',
+      'unobase/db/seeds/local',
       'backend/package.json',
       'backend/src/main.ts',
     );
-    ctx.check('no unobase.json: nothing to say', !existsSync(join(ctx.project, 'unobase.json')));
-    // The backend reads only its environment (docs/configuration.md in unobase): main.ts holds no project setting.
-    ctx.check(
-      "the backend's main.ts holds no project setting",
-      !/UB_DB_PORT|UB_BACKEND_PORT|UB_AUTH_SECRET/.test(ctx.readText('backend/src/main.ts')),
-    );
+    // The backend reads the project's files itself (docs/configuration.md in unobase): main.ts names unobase.yaml and
+    // holds no setting.
+    const main = ctx.readText('backend/src/main.ts');
+    ctx.check("the backend's main.ts names unobase/unobase.yaml", main.includes("'../../unobase/unobase.yaml'"));
+    ctx.check("the backend's main.ts holds no setting", !/UB_DB_PORT|UB_SERVER_PORT|UB_AUTH_SECRET/.test(main));
+    // This machine's ports, chosen by unobase create, in unobase-local.yaml.
+    ctx.readPorts();
+    ctx.check(`its ports in unobase-local.yaml: the backend at ${ctx.backendUrl}`, ctx.backendUrl !== '');
     // One version of each library (docs/backend.md, "Versions"). npm: the root package.json has them, a backend lists
-    // what it uses at *. pnpm and Yarn: their catalog has them, the root and a backend list catalog:.
+    // what it uses at *. pnpm, Yarn and Bun: their catalog has them, the root and a backend list catalog:.
     const root = ctx.readJson('package.json');
-    const catalogFile = { npm: null, pnpm: 'pnpm-workspace.yaml', yarn: '.yarnrc.yml' }[ctx.testcase.packageManager];
-    const versions = catalogFile
-      ? (parse(ctx.readText(catalogFile))?.catalog ?? {})
-      : { ...root.dependencies, ...root.devDependencies };
-    const where = catalogFile ? `${catalogFile}'s catalog` : 'the root';
+    const pm = ctx.testcase.packageManager;
+    const catalogFile = { npm: null, pnpm: 'pnpm-workspace.yaml', yarn: '.yarnrc.yml', bun: 'package.json' }[pm];
+    const versions =
+      pm === 'bun'
+        ? (root.workspaces?.catalog ?? {})
+        : catalogFile
+          ? (parse(ctx.readText(catalogFile))?.catalog ?? {})
+          : { ...root.dependencies, ...root.devDependencies };
+    const where =
+      pm === 'bun'
+        ? "package.json's catalog (workspaces.catalog)"
+        : catalogFile
+          ? `${catalogFile}'s catalog`
+          : 'the root';
     for (const name of ['@unobase/core', '@unobase/cli']) {
       ctx.check(`${where} has ${name} ^${ctx.version}`, versions[name] === `^${ctx.version}`, versions[name]);
     }
     const spec = catalogFile ? 'catalog:' : '*';
+    if (pm === 'bun') {
+      ctx.check("Bun's workspaces: the backend", root.workspaces?.packages?.includes('backend'), root.workspaces);
+    }
     if (catalogFile) {
       ctx.check(
         'the root lists everything at catalog:',

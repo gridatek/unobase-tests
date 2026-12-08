@@ -1,19 +1,23 @@
 /**
- * Running the project and using it as an app does: the backend from its image, a user who signs up and logs in, an SQL
- * function called over RPC, a file up and down, the admin; then everything stopped.
+ * Running the project and using it as an app does: the backend with Node outside dev mode, as a server runs it, a user
+ * who signs up and logs in, an SQL function called over RPC, a file up and down, the admin; then everything stopped.
  */
 import { randomUUID } from 'node:crypto';
 
 import type { Step } from './step.ts';
 
-/** `unobase up --full`: PostgreSQL, the migrations, and the backend from its image, as in production. */
+/**
+ * `unobase up`: PostgreSQL, RustFS, Mailpit and the migrations; then the backend with Node, outside dev mode, as a
+ * server runs it (`node src/main.ts`; here the local environment).
+ */
 export const start: Step = {
-  name: 'Start it (unobase up --full)',
+  name: 'Start it (unobase up, then node src/main.ts)',
   async action(ctx) {
     ctx.onCleanup(async () => {
-      await ctx.compose('--profile full down -v', { allowFailure: true });
+      await ctx.run(ctx.pm.exec('unobase db-reset'), { allowFailure: true });
     });
-    await ctx.run(ctx.pm.exec('unobase up --full'));
+    await ctx.run(ctx.pm.exec('unobase up'));
+    await ctx.startBackend();
   },
   async checks(ctx) {
     await ctx.waitFor(`${ctx.backendUrl}/actuator/health`, 120_000);
@@ -51,9 +55,8 @@ export const rpc: Step = {
   async action(ctx) {
     await ctx.run(ctx.pm.exec('unobase new function hello'));
     await ctx.run(ctx.pm.exec('unobase migrate'));
-    // The backend reads the functions when it starts.
-    await ctx.run(ctx.pm.exec('unobase up --full'));
-    await ctx.waitFor(`${ctx.backendUrl}/actuator/health`, 120_000);
+    // Outside dev mode, the backend reads the functions when it starts.
+    await ctx.startBackend();
     await ctx.run(ctx.pm.exec('unobase api-types --out api-types.ts --name AppFunctions'));
   },
   async checks(ctx) {
@@ -125,7 +128,7 @@ export const stop: Step = {
     await ctx.cleanup();
   },
   async checks(ctx) {
-    const left = await ctx.compose('--profile full ps -q', { allowFailure: true });
+    const left = await ctx.compose('ps -q', { allowFailure: true });
     ctx.check('no container left', left.output.trim() === '', left.output.trim());
   },
 };

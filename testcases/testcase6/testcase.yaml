@@ -1,0 +1,9 @@
+# A builder who uses Bun as the package manager: `bunx @unobase/cli create`, every piece. Node runs the backend.
+name: bun, standalone, Hono, every piece
+packageManager: bun
+monorepo: none
+layout: standalone
+framework: hono
+pieces: [auth, rpc, storage, realtime, jobs, email, openapi, admin]
+os: [ubuntu]
+unobase: test                                # until 0.6.0 is released: its test version
