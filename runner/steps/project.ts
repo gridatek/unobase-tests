@@ -31,6 +31,19 @@ async function served(ctx: Context, name: string): Promise<boolean> {
   }
 }
 
+/** The @unobase packages a package depends on, as npm lists them (without the scope): [] while npm doesn't know it. */
+async function unobaseDependencies(ctx: Context, name: string): Promise<string[]> {
+  const found = await ctx.run(`npm view @unobase/${name}@${ctx.version} dependencies --json --prefer-online`, {
+    cwd: ctx.dir,
+    allowFailure: true,
+  });
+  if (found.code !== 0 || !found.output.trim()) return [];
+  const dependencies = JSON.parse(found.output) as Record<string, string>;
+  return Object.keys(dependencies)
+    .filter((dependency) => dependency.startsWith('@unobase/'))
+    .map((dependency) => dependency.slice('@unobase/'.length));
+}
+
 /** The @unobase packages the builder's backend uses: core, its pieces, its framework's adapter. */
 function backendPackages(ctx: Context): string[] {
   return ['core', ...ctx.testcase.pieces, ADAPTERS[ctx.testcase.framework]];
@@ -96,7 +109,13 @@ export const install: Step = {
     // Right after a release, npm serves each package when it is ready, not all at once: wait for those used. Its
     // version listed is not enough: its file (the tarball) can answer 404 for a while longer (0.4.0: @unobase/realtime
     // and @unobase/fastify, about 20 minutes), and the install fails. Both are waited for.
-    const used = [...packages, 'cli', ...(ctx.testcase.pieces.includes('admin') ? ['admin-backend'] : [])];
+    // unobase admin runs @unobase/admin-backend, which brings its own @unobase packages (@unobase/hono, whatever the
+    // test case's framework): those too.
+    const used = new Set([...packages, 'cli']);
+    if (ctx.testcase.pieces.includes('admin')) {
+      used.add('admin-backend');
+      for (const name of await unobaseDependencies(ctx, 'admin-backend')) used.add(name);
+    }
     const until = Date.now() + WAIT_MINUTES * 60_000;
     for (const name of used) {
       while (!(await served(ctx, name))) {
