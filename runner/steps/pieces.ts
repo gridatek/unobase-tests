@@ -12,9 +12,10 @@ import type { Step } from './step.ts';
 /** `unobase new function <name>`, then its file rewritten with this SQL: what the builder writes in their editor. */
 async function writeFunction(ctx: Context, name: string, sql: string): Promise<void> {
   await ctx.run(ctx.pm.exec(`unobase new function ${name}`));
-  const file = readdirSync(join(ctx.project, 'unobase', 'db', 'functions')).find((f) => f.endsWith(`_${name}.sql`));
-  ctx.check(`unobase new function made unobase/db/functions/…_${name}.sql`, file !== undefined);
-  ctx.writeText(`unobase/db/functions/${file}`, sql);
+  const functions = `${ctx.testcase.folder}/db/functions`;
+  const file = readdirSync(join(ctx.project, functions)).find((f) => f.endsWith(`_${name}.sql`));
+  ctx.check(`unobase new function made ${functions}/…_${name}.sql`, file !== undefined);
+  ctx.writeText(`${functions}/${file}`, sql);
 }
 
 /** Applies the new SQL, then restarts the backend: outside dev mode, it reads the functions once. */

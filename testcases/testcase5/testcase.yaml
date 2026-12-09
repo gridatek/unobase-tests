@@ -1,5 +1,5 @@
 # A builder who uses Yarn (2 and later): `yarn dlx @unobase/cli create`, every piece.
-name: yarn, standalone, Hono, every piece
+name: yarn, standalone, Hono, every piece, its Unobase folder database/
 packageManager: yarn
 monorepo: none
 layout: standalone
@@ -7,3 +7,4 @@ framework: hono
 pieces: [auth, rpc, storage, realtime, jobs, email, openapi, admin]
 os: [ubuntu]
 unobase: latest
+folder: database

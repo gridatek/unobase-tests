@@ -16,6 +16,7 @@ framework: hono                              # the backend the builder writes: h
 pieces: [auth, rpc, storage, admin]          # its pieces, the @unobase packages it installs (default: all)
 os: [ubuntu]                                 # ubuntu | windows | macos: where CI runs it (default: ubuntu)
 unobase: latest                              # an npm tag (latest, test) or a version: 0.3.0 (default: latest)
+folder: unobase                              # the Unobase folder: unobase init <folder> (default: unobase)
 ```
 
 An unknown key or value is an error, before anything runs. A test case may add steps of its own in `steps.ts`, run after the common ones:

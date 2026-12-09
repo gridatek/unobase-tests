@@ -201,27 +201,38 @@ function jsonIn(output: string): any {
   return JSON.parse(output.slice(output.indexOf('{'), output.lastIndexOf('}') + 1));
 }
 
-/** `unobase init`: the project's unobase/ folder, and nothing else of the builder's changed. */
+/**
+ * `unobase init`: the project's Unobase folder, `unobase/` or the test case's folder (`unobase init database`), and
+ * nothing else of the builder's changed.
+ */
 export const init: Step = {
-  name: 'Its unobase/ folder (unobase init; with Nx, nx g @unobase/nx:project from the root)',
+  name: 'Its Unobase folder (unobase init [<folder>]; with Nx, nx g @unobase/nx:project from the root)',
   async action(ctx) {
+    const folder = ctx.testcase.folder;
     const command =
-      ctx.testcase.monorepo === 'nx' ? 'nx g @unobase/nx:project packages/my-app/unobase' : 'unobase init';
+      ctx.testcase.monorepo === 'nx'
+        ? `nx g @unobase/nx:project packages/my-app/${folder}`
+        : folder === 'unobase'
+          ? 'unobase init'
+          : `unobase init ${folder}`;
     const cwd = ctx.testcase.monorepo === 'nx' ? ctx.root : ctx.project;
     ctx.initOutput = (await ctx.run(ctx.pm.exec(command), { cwd })).output;
   },
   async checks(ctx) {
+    const folder = ctx.testcase.folder;
     // unobase.yaml, the app's settings; unobase-local.yaml, this machine's; db/, the SQL.
     ctx.checkFiles(
-      'unobase/unobase.yaml',
-      'unobase/unobase-local.yaml',
-      'unobase/db/migrations',
-      'unobase/db/functions',
-      'unobase/db/seeds/local',
+      `${folder}/unobase.yaml`,
+      `${folder}/unobase-local.yaml`,
+      `${folder}/db/migrations`,
+      `${folder}/db/functions`,
+      `${folder}/db/seeds/local`,
     );
+    if (folder !== 'unobase')
+      ctx.check('no unobase/ folder: the one asked for only', !existsSync(join(ctx.project, 'unobase')));
     ctx.check(
       'named after package.json: project: my-app',
-      /^project: my-app$/m.test(ctx.readText('unobase/unobase.yaml')),
+      /^project: my-app$/m.test(ctx.readText(`${folder}/unobase.yaml`)),
     );
     // This machine's ports, chosen by unobase init, in unobase-local.yaml.
     ctx.readPorts();
@@ -236,8 +247,8 @@ export const init: Step = {
       // The generator ran unobase init in the folder it runs in, the root (its output, the path from there), and says
       // which Nx project it is; no project.json written.
       ctx.check(
-        'unobase init ran: Created packages/my-app/unobase/ for my-app',
-        ctx.initOutput.includes('Created packages/my-app/unobase/ for my-app'),
+        `unobase init ran: Created packages/my-app/${folder}/ for my-app`,
+        ctx.initOutput.includes(`Created packages/my-app/${folder}/ for my-app`),
         ctx.initOutput,
       );
       ctx.check(
@@ -245,12 +256,12 @@ export const init: Step = {
         ctx.initOutput.includes('Nx: the project my-app-unobase'),
         ctx.initOutput,
       );
-      ctx.check('no project.json written', !existsSync(join(ctx.project, 'unobase', 'project.json')));
+      ctx.check('no project.json written', !existsSync(join(ctx.project, folder, 'project.json')));
       const shown = await ctx.run(ctx.pm.exec('nx show project my-app-unobase --json'), { cwd: ctx.root });
       const project = jsonIn(shown.output);
       ctx.check(
-        'the Nx project my-app-unobase, at packages/my-app/unobase',
-        project.root === 'packages/my-app/unobase',
+        `the Nx project my-app-unobase, at packages/my-app/${folder}`,
+        project.root === `packages/my-app/${folder}`,
         project.root,
       );
       const targets = Object.keys(project.targets ?? {});
@@ -339,7 +350,9 @@ export const turboTasks: Step = {
 export const backend: Step = {
   name: 'The backend the builder writes, typechecked',
   async action(ctx) {
-    for (const [path, content] of Object.entries(backendFiles(ctx.testcase.framework, ctx.testcase.pieces))) {
+    for (const [path, content] of Object.entries(
+      backendFiles(ctx.testcase.framework, ctx.testcase.pieces, ctx.testcase.folder),
+    )) {
       ctx.writeText(path, content);
     }
     await ctx.run(ctx.pm.exec('tsc -p backend/tsconfig.json'));
