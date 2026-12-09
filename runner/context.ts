@@ -139,14 +139,18 @@ export class Context {
   readPorts(): void {
     const local = (parse(this.readText(`${this.testcase.folder}/unobase-local.yaml`)) ?? {}) as {
       backend?: { port?: number };
-      services?: { admin?: number; mailpit?: number };
+      'admin-backend'?: { url?: string };
+      services?: { mailpit?: number };
     };
     const url = (port: number | undefined, key: string) => {
       if (!port) throw new CheckFailed(`${this.testcase.folder}/unobase-local.yaml has no ${key}`);
       return `http://localhost:${port}`;
     };
     this.backendUrl = url(local.backend?.port, 'backend.port');
-    this.adminUrl = url(local.services?.admin, 'services.admin');
+    // unobase admin's address: admin-backend.url (unobase#105; services.admin before).
+    const admin = local['admin-backend']?.url;
+    if (!admin) throw new CheckFailed(`${this.testcase.folder}/unobase-local.yaml has no admin-backend.url`);
+    this.adminUrl = admin.replace(/\/$/, '');
     this.mailUrl = url(local.services?.mailpit, 'services.mailpit');
   }
 
