@@ -205,7 +205,8 @@ function jsonIn(output: string): any {
 export const init: Step = {
   name: 'Its unobase/ folder (unobase init; with Nx, nx g @unobase/nx:project from the root)',
   async action(ctx) {
-    const command = ctx.testcase.monorepo === 'nx' ? 'nx g @unobase/nx:project packages/my-app' : 'unobase init';
+    const command =
+      ctx.testcase.monorepo === 'nx' ? 'nx g @unobase/nx:project packages/my-app/unobase' : 'unobase init';
     const cwd = ctx.testcase.monorepo === 'nx' ? ctx.root : ctx.project;
     ctx.initOutput = (await ctx.run(ctx.pm.exec(command), { cwd })).output;
   },
@@ -232,10 +233,11 @@ export const init: Step = {
       pkg.workspaces,
     );
     if (ctx.testcase.monorepo === 'nx') {
-      // The generator ran unobase init (its output), and says which Nx project it is; no project.json written.
+      // The generator ran unobase init in the folder it runs in, the root (its output, the path from there), and says
+      // which Nx project it is; no project.json written.
       ctx.check(
-        'unobase init ran: Created unobase/ for my-app',
-        ctx.initOutput.includes('Created unobase/ for my-app'),
+        'unobase init ran: Created packages/my-app/unobase/ for my-app',
+        ctx.initOutput.includes('Created packages/my-app/unobase/ for my-app'),
         ctx.initOutput,
       );
       ctx.check(
