@@ -6,5 +6,5 @@ layout: standalone
 framework: hono
 pieces: [auth, rpc, storage, realtime, jobs, email, openapi, admin]
 os: [ubuntu]
-unobase: latest
+unobase: test
 folder: database

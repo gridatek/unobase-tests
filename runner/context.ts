@@ -82,7 +82,7 @@ export interface Background {
 }
 
 /** The unobase commands that @unobase/nx makes targets of: with Nx, run as `nx run <project>-unobase:<command>`. */
-const NX_TARGETS = ['up', 'down', 'migrate', 'db-reset', 'admin'];
+const NX_TARGETS = ['up', 'down', 'migrate', 'db-reset', 'admin', 'backend-config'];
 
 /**
  * The unobase commands a Turborepo builder makes tasks of (scripts `unobase:<command>` in the project's package.json,
@@ -138,14 +138,14 @@ export class Context {
   /** The ports of this machine, as `unobase init` wrote them in the Unobase folder's unobase-local.yaml. */
   readPorts(): void {
     const local = (parse(this.readText(`${this.testcase.folder}/unobase-local.yaml`)) ?? {}) as {
-      server?: { port?: number };
+      backend?: { port?: number };
       services?: { admin?: number; mailpit?: number };
     };
     const url = (port: number | undefined, key: string) => {
       if (!port) throw new CheckFailed(`${this.testcase.folder}/unobase-local.yaml has no ${key}`);
       return `http://localhost:${port}`;
     };
-    this.backendUrl = url(local.server?.port, 'server.port');
+    this.backendUrl = url(local.backend?.port, 'backend.port');
     this.adminUrl = url(local.services?.admin, 'services.admin');
     this.mailUrl = url(local.services?.mailpit, 'services.mailpit');
   }
@@ -191,6 +191,8 @@ export class Context {
       // It stops cleanly, answering until it has: its port free first, else the health check would find the old one.
       await this.waitUntilDown(`${this.backendUrl}/actuator/health`, 60_000);
     }
+    // Its settings first, as a builder does: backend/config.yaml, from the Unobase folder's (backend.config-dir).
+    await this.runUnobase('backend-config');
     // exec: the process stopped is Node itself, not the shell around it (sh -c doesn't always exec).
     const command = process.platform === 'win32' ? 'node src/main.ts' : 'exec node src/main.ts';
     const backend = this.background('backend', command, { cwd: join(this.project, 'backend') });

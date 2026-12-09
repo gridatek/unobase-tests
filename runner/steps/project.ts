@@ -343,7 +343,7 @@ export const turboTasks: Step = {
     const config = await ctx.run(ctx.unobase('config'), { cwd: ctx.root });
     ctx.check(
       `turbo run unobase:config: the backend's port, ${ctx.backendUrl.split(':').pop()}`,
-      config.output.includes(`server.port`) && config.output.includes(ctx.backendUrl.split(':').pop()!),
+      config.output.includes(`backend.port`) && config.output.includes(ctx.backendUrl.split(':').pop()!),
       config.output.slice(-1500),
     );
   },
@@ -354,7 +354,7 @@ export const backend: Step = {
   name: 'The backend the builder writes, typechecked',
   async action(ctx) {
     for (const [path, content] of Object.entries(
-      backendFiles(ctx.testcase.framework, ctx.testcase.pieces, ctx.testcase.folder),
+      backendFiles(ctx.testcase.framework, ctx.testcase.pieces),
     )) {
       ctx.writeText(path, content);
     }
