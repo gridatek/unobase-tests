@@ -68,7 +68,7 @@ app.get('/custom/hello', async (request) => ({ hello: requireUser(request).email
   },
 };
 
-function main(framework: Framework, pieces: Piece[], folder: string): string {
+function main(framework: Framework, pieces: Piece[]): string {
   const adapter = ADAPTERS[framework];
   const head = `import { resolve } from 'node:path';
 
@@ -76,7 +76,7 @@ import { createBackend } from '@unobase/core';
 ${pieces.map((piece) => `import { ${piece} } from '@unobase/${piece}';`).join('\n')}
 `;
   const backend = `const backend = await createBackend({
-  config: resolve(import.meta.dirname, '../../${folder}/unobase.yaml'), // the project's settings
+  config: resolve(import.meta.dirname, '../config.yaml'), // written by unobase backend-config, from the Unobase folder
   pieces: [${pieces.map((piece) => `${piece}()`).join(', ')}],
 });`;
   if (framework === 'nestjs') {
@@ -182,11 +182,11 @@ function tsconfig(framework: Framework): string {
 `;
 }
 
-/** The backend's files, by path in the builder's repository; `folder`, the Unobase folder (unobase init <folder>). */
-export function backendFiles(framework: Framework, pieces: Piece[], folder: string): Record<string, string> {
+/** The backend's files, by path in the builder's repository (its settings: backend/config.yaml, unobase backend-config's). */
+export function backendFiles(framework: Framework, pieces: Piece[]): Record<string, string> {
   return {
     'backend/tsconfig.json': tsconfig(framework),
-    'backend/src/main.ts': main(framework, pieces, folder),
+    'backend/src/main.ts': main(framework, pieces),
     ...(framework === 'nestjs'
       ? { 'backend/src/decorators.ts': DECORATORS, 'backend/src/app.module.ts': APP_MODULE }
       : {}),
