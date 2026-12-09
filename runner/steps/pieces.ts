@@ -25,7 +25,7 @@ async function migrateAndRestart(ctx: Context): Promise<void> {
 }
 
 /**
- * `unobase up`, PostgreSQL and the rest in Docker, then the backend on this machine in dev mode
+ * `unobase up`, PostgreSQL and the rest in Docker, then `unobase backend-config`, then the backend on this machine in dev mode
  * (`UB_DEV_MODE=true node --watch src/main.ts`), as a builder works every day. Dev mode serves the API documentation
  * (openapi). Stopped before the backend runs outside dev mode.
  */
@@ -36,6 +36,8 @@ export const dev: Step = {
       await ctx.runUnobase('db-reset', { allowFailure: true });
     });
     await ctx.runUnobase('up');
+    // Its settings first, as a builder does: backend/config.yaml (backend.config-dir).
+    await ctx.runUnobase('backend-config');
     const dev = ctx.background('dev', 'node --watch src/main.ts', {
       cwd: join(ctx.project, 'backend'),
       env: { UB_DEV_MODE: 'true' },
