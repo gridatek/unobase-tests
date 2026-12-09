@@ -11,7 +11,7 @@ import type { Step } from './step.ts';
 
 /** `unobase new function <name>`, then its file rewritten with this SQL: what the builder writes in their editor. */
 async function writeFunction(ctx: Context, name: string, sql: string): Promise<void> {
-  await ctx.run(ctx.pm.exec(`unobase new function ${name}`));
+  await ctx.runUnobase(`new function ${name}`);
   const functions = `${ctx.testcase.folder}/db/functions`;
   const file = readdirSync(join(ctx.project, functions)).find((f) => f.endsWith(`_${name}.sql`));
   ctx.check(`unobase new function made ${functions}/…_${name}.sql`, file !== undefined);
@@ -20,7 +20,7 @@ async function writeFunction(ctx: Context, name: string, sql: string): Promise<v
 
 /** Applies the new SQL, then restarts the backend: outside dev mode, it reads the functions once. */
 async function migrateAndRestart(ctx: Context): Promise<void> {
-  await ctx.run(ctx.unobase('migrate'));
+  await ctx.runUnobase('migrate');
   await ctx.startBackend();
 }
 
@@ -33,9 +33,9 @@ export const dev: Step = {
   name: 'Dev mode (unobase up, then the backend with UB_DEV_MODE=true)',
   async action(ctx) {
     ctx.onCleanup(async () => {
-      await ctx.run(ctx.unobase('db-reset'), { allowFailure: true });
+      await ctx.runUnobase('db-reset', { allowFailure: true });
     });
-    await ctx.run(ctx.unobase('up'));
+    await ctx.runUnobase('up');
     const dev = ctx.background('dev', 'node --watch src/main.ts', {
       cwd: join(ctx.project, 'backend'),
       env: { UB_DEV_MODE: 'true' },

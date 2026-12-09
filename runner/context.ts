@@ -162,12 +162,23 @@ export class Context {
     if (this.testcase.monorepo === 'turbo' && TURBO_TASKS.includes(command)) {
       return this.pm.exec(`turbo run unobase:${command} --filter=my-app`);
     }
-    return this.pm.exec(`unobase ${command}`);
+    // pnpm exec runs its command in the package's folder, not in the Unobase folder: pnpm projects use npx.
+    return this.testcase.packageManager === 'pnpm' ? `npx unobase ${command}` : this.pm.exec(`unobase ${command}`);
+  }
+
+  /** The project's Unobase folder, where the unobase commands run. */
+  get unobaseDir(): string {
+    return join(this.project, this.testcase.folder);
+  }
+
+  /** A unobase command (as unobase() spells it), run in the Unobase folder, as the builder runs it. */
+  runUnobase(command: string, options: { allowFailure?: boolean } = {}): Promise<RunResult> {
+    return this.run(this.unobase(command), { ...options, cwd: this.unobaseDir });
   }
 
   /** Docker Compose on the project's services, through the unobase command (`unobase compose`). */
   compose(args: string, options: { allowFailure?: boolean } = {}): Promise<RunResult> {
-    return this.run(this.pm.exec(`unobase compose ${args}`), options);
+    return this.runUnobase(`compose ${args}`, options);
   }
 
   /**

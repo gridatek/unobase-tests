@@ -34,7 +34,7 @@ export interface Testcase {
   os: (typeof SYSTEMS)[number][];
   /** The Unobase version from npm: `latest`, or one like 0.3.0. UB_TESTS_VERSION wins. */
   unobase: string;
-  /** The Unobase folder `unobase init <folder>` makes in the project folder: unobase (the default), or another name. */
+  /** The project's Unobase folder, made, then `unobase init` in it: unobase (the default), or another name. */
   folder: string;
 }
 
@@ -85,7 +85,7 @@ export function loadTestcase(id: string): Testcase {
   // A folder's name the unobase commands look in (not node_modules, not starting with a dot).
   const folder = String(data['folder'] ?? 'unobase');
   if (!/^[a-z0-9][a-z0-9_-]*$/i.test(folder) || folder === 'node_modules')
-    fail(`folder must be a folder's name, as unobase init <folder> takes it: "${folder}"`);
+    fail(`folder must be a folder's name, as the unobase commands run in it: "${folder}"`);
   const pieces = list('pieces', PIECES, [...PIECES]);
   if (pieces.includes('email') && !pieces.includes('jobs')) fail('pieces: email needs jobs');
 

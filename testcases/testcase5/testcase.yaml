@@ -1,4 +1,4 @@
-# A builder who uses Yarn (2 and later): `yarn exec unobase init database`, its Unobase folder named database/, every piece.
+# A builder who uses Yarn (2 and later): `yarn exec unobase init` in its Unobase folder, database/, every piece.
 name: yarn, standalone, Hono, every piece, its Unobase folder database/
 packageManager: yarn
 monorepo: none
