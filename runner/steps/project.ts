@@ -202,21 +202,21 @@ function jsonIn(output: string): any {
 }
 
 /**
- * `unobase init`: the project's Unobase folder, `unobase/` or the test case's folder (`unobase init database`), and
- * nothing else of the builder's changed.
+ * `unobase init`: in the project's Unobase folder, `unobase/` or the test case's folder, made first (`mkdir unobase`):
+ * init makes no folder. Nothing else of the builder's changed.
  */
 export const init: Step = {
-  name: 'Its Unobase folder (unobase init [<folder>]; with Nx, nx g @unobase/nx:project from the root)',
+  name: 'Its Unobase folder (mkdir unobase, then unobase init in it; with Nx, nx g @unobase/nx:project from the root)',
   async action(ctx) {
     const folder = ctx.testcase.folder;
-    const command =
-      ctx.testcase.monorepo === 'nx'
-        ? `nx g @unobase/nx:project packages/my-app/${folder}`
-        : folder === 'unobase'
-          ? 'unobase init'
-          : `unobase init ${folder}`;
-    const cwd = ctx.testcase.monorepo === 'nx' ? ctx.root : ctx.project;
-    ctx.initOutput = (await ctx.run(ctx.pm.exec(command), { cwd })).output;
+    if (ctx.testcase.monorepo === 'nx') {
+      ctx.initOutput = (
+        await ctx.run(ctx.pm.exec(`nx g @unobase/nx:project packages/my-app/${folder}`), { cwd: ctx.root })
+      ).output;
+    } else {
+      await ctx.run(`mkdir ${folder}`);
+      ctx.initOutput = (await ctx.runUnobase('init')).output;
+    }
   },
   async checks(ctx) {
     const folder = ctx.testcase.folder;
@@ -244,11 +244,10 @@ export const init: Step = {
       pkg.workspaces,
     );
     if (ctx.testcase.monorepo === 'nx') {
-      // The generator ran unobase init in the folder it runs in, the root (its output, the path from there), and says
-      // which Nx project it is; no project.json written.
+      // The generator made the folder and ran unobase init in it, and says which Nx project it is; no project.json.
       ctx.check(
-        `unobase init ran: Created packages/my-app/${folder}/ for my-app`,
-        ctx.initOutput.includes(`Created packages/my-app/${folder}/ for my-app`),
+        'unobase init ran: Created unobase.yaml, unobase-local.yaml and db/ for my-app',
+        ctx.initOutput.includes('Created unobase.yaml, unobase-local.yaml and db/ for my-app'),
         ctx.initOutput,
       );
       ctx.check(
@@ -271,8 +270,9 @@ export const init: Step = {
         targets,
       );
       ctx.check(
-        'nx run my-app-unobase:up runs unobase up in packages/my-app',
-        project.targets.up.options.command === 'unobase up' && project.targets.up.options.cwd === 'packages/my-app',
+        `nx run my-app-unobase:up runs unobase up in packages/my-app/${folder}`,
+        project.targets.up.options.command === 'unobase up' &&
+          project.targets.up.options.cwd === `packages/my-app/${folder}`,
         project.targets.up.options,
       );
     }
@@ -314,7 +314,9 @@ export const turboTasks: Step = {
   name: 'Its Turborepo tasks (the builder adds the scripts and turbo.json tasks)',
   async action(ctx) {
     const pkg = ctx.readJson('package.json');
-    pkg.scripts = { ...pkg.scripts, ...Object.fromEntries(TURBO_TASKS.map((c) => [`unobase:${c}`, `unobase ${c}`])) };
+    const folder = ctx.testcase.folder;
+    const scripts = TURBO_TASKS.map((c) => [`unobase:${c}`, `cd ${folder} && unobase ${c}`]);
+    pkg.scripts = { ...pkg.scripts, ...Object.fromEntries(scripts) };
     ctx.writeText('package.json', JSON.stringify(pkg, null, 2) + '\n');
     const file = join(ctx.root, 'turbo.json');
     const turbo = JSON.parse(readFileSync(file, 'utf8'));
@@ -330,7 +332,8 @@ export const turboTasks: Step = {
     const tasks: any[] = jsonIn(dry.output).tasks ?? [];
     const up = tasks.find((t) => t.taskId === 'my-app#unobase:up');
     const admin = tasks.find((t) => t.taskId === 'my-app#unobase:admin');
-    ctx.check('turbo run unobase:up runs unobase up in my-app', up?.command === 'unobase up', up?.command);
+    const inFolder = `cd ${ctx.testcase.folder} && unobase up`;
+    ctx.check(`turbo run unobase:up runs ${inFolder} in my-app`, up?.command === inFolder, up?.command);
     ctx.check('never cached', up?.resolvedTaskDefinition?.cache === false, up?.resolvedTaskDefinition);
     ctx.check(
       'unobase:admin keeps running (persistent)',

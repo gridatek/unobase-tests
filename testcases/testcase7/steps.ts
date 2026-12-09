@@ -11,10 +11,11 @@ export const steps: Step[] = [
   {
     name: 'The API types through Nx (nx run my-app-unobase:api-types)',
     async action(ctx) {
-      // As the builder writes it in unobase.yaml (docs/configuration.md in unobase): the file, from the project's folder.
+      // As the builder writes it in unobase.yaml (docs/configuration.md in unobase): from the Unobase folder, so ../ for
+      // the project's folder.
       appendFileSync(
-        join(ctx.project, 'unobase', 'unobase.yaml'),
-        '\napi-types:\n  out: nx-api-types.ts\n  name: NxFunctions\n',
+        join(ctx.unobaseDir, 'unobase.yaml'),
+        '\napi-types:\n  out: ../nx-api-types.ts\n  name: NxFunctions\n',
       );
       await ctx.run(ctx.pm.exec('nx run my-app-unobase:api-types'));
     },

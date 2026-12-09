@@ -1,4 +1,4 @@
-# A builder who uses pnpm and Express: `pnpm exec unobase init` makes its unobase/ folder, pnpm installs and runs it.
+# A builder who uses pnpm and Express: `npx unobase init` in its unobase/ folder (pnpm exec runs in the package's folder), pnpm installs and runs it.
 name: pnpm, standalone, Express, every piece
 packageManager: pnpm
 monorepo: none
