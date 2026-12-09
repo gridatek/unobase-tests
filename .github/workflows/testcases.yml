@@ -2,7 +2,7 @@ name: Test cases
 
 # Unobase as builders get it, from npm (README.md): every test case of testcases/, on each of its systems.
 # Runs on changes here, every night (what npm serves changes: a new release, a new version of a library), after a
-# Unobase release (repository_dispatch from klagrida/unobase), and by hand, with a version to test.
+# Unobase release (repository_dispatch from gridatek/unobase), and by hand, with a version to test.
 
 on:
   push:

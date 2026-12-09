@@ -1,6 +1,6 @@
 # unobase-tests
 
-[Unobase](https://github.com/klagrida/unobase) as builders get it: a workspace made with npm, pnpm, yarn or bun, with or without Turborepo or Nx, then Unobase from npm, run and used like an app would, with checks after every step. Unobase's own CI tests its packages before a release; this repository tests what npm serves, after it.
+[Unobase](https://github.com/gridatek/unobase) as builders get it: a workspace made with npm, pnpm, yarn or bun, with or without Turborepo or Nx, then Unobase from npm, run and used like an app would, with checks after every step. Unobase's own CI tests its packages before a release; this repository tests what npm serves, after it.
 
 ## A test case
 
