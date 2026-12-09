@@ -135,14 +135,14 @@ export class Context {
     this.log = join(dir, 'commands.log');
   }
 
-  /** The ports of this machine, as `unobase init` wrote them in unobase/unobase-local.yaml. */
+  /** The ports of this machine, as `unobase init` wrote them in the Unobase folder's unobase-local.yaml. */
   readPorts(): void {
-    const local = (parse(this.readText('unobase/unobase-local.yaml')) ?? {}) as {
+    const local = (parse(this.readText(`${this.testcase.folder}/unobase-local.yaml`)) ?? {}) as {
       server?: { port?: number };
       services?: { admin?: number; mailpit?: number };
     };
     const url = (port: number | undefined, key: string) => {
-      if (!port) throw new CheckFailed(`unobase/unobase-local.yaml has no ${key}`);
+      if (!port) throw new CheckFailed(`${this.testcase.folder}/unobase-local.yaml has no ${key}`);
       return `http://localhost:${port}`;
     };
     this.backendUrl = url(local.server?.port, 'server.port');

@@ -1,7 +1,7 @@
 /**
  * The builder's backend, in the test case's framework with its pieces, as docs/backend.md in unobase shows it ("Your
  * backend", "Frameworks", "NestJS"): Unobase generates none, the builder writes these few lines. Its files, by path in
- * the builder's repository: backend/src/main.ts next to unobase/, and backend/tsconfig.json.
+ * the builder's repository: backend/src/main.ts next to the Unobase folder, and backend/tsconfig.json.
  */
 import type { Testcase } from './testcase.ts';
 
@@ -68,7 +68,7 @@ app.get('/custom/hello', async (request) => ({ hello: requireUser(request).email
   },
 };
 
-function main(framework: Framework, pieces: Piece[]): string {
+function main(framework: Framework, pieces: Piece[], folder: string): string {
   const adapter = ADAPTERS[framework];
   const head = `import { resolve } from 'node:path';
 
@@ -76,7 +76,7 @@ import { createBackend } from '@unobase/core';
 ${pieces.map((piece) => `import { ${piece} } from '@unobase/${piece}';`).join('\n')}
 `;
   const backend = `const backend = await createBackend({
-  config: resolve(import.meta.dirname, '../../unobase/unobase.yaml'), // the project's settings
+  config: resolve(import.meta.dirname, '../../${folder}/unobase.yaml'), // the project's settings
   pieces: [${pieces.map((piece) => `${piece}()`).join(', ')}],
 });`;
   if (framework === 'nestjs') {
@@ -182,11 +182,11 @@ function tsconfig(framework: Framework): string {
 `;
 }
 
-/** The backend's files, by path in the builder's repository. */
-export function backendFiles(framework: Framework, pieces: Piece[]): Record<string, string> {
+/** The backend's files, by path in the builder's repository; `folder`, the Unobase folder (unobase init <folder>). */
+export function backendFiles(framework: Framework, pieces: Piece[], folder: string): Record<string, string> {
   return {
     'backend/tsconfig.json': tsconfig(framework),
-    'backend/src/main.ts': main(framework, pieces),
+    'backend/src/main.ts': main(framework, pieces, folder),
     ...(framework === 'nestjs'
       ? { 'backend/src/decorators.ts': DECORATORS, 'backend/src/app.module.ts': APP_MODULE }
       : {}),

@@ -34,6 +34,8 @@ export interface Testcase {
   os: (typeof SYSTEMS)[number][];
   /** The Unobase version from npm: `latest`, or one like 0.3.0. UB_TESTS_VERSION wins. */
   unobase: string;
+  /** The Unobase folder `unobase init <folder>` makes in the project folder: unobase (the default), or another name. */
+  folder: string;
 }
 
 export const TESTCASES = join(import.meta.dirname, '..', 'testcases');
@@ -55,7 +57,7 @@ export function loadTestcase(id: string): Testcase {
   const fail = (message: string): never => {
     throw new Error(`${file}: ${message}`);
   };
-  const known = ['name', 'packageManager', 'monorepo', 'layout', 'framework', 'pieces', 'os', 'unobase'];
+  const known = ['name', 'packageManager', 'monorepo', 'layout', 'framework', 'pieces', 'os', 'unobase', 'folder'];
   for (const key of Object.keys(data))
     if (!known.includes(key)) fail(`unknown key "${key}" (known: ${known.join(', ')})`);
 
@@ -80,6 +82,10 @@ export function loadTestcase(id: string): Testcase {
   const unobase = String(data['unobase'] ?? 'latest');
   if (!/^\d+\.\d+\.\d+/.test(unobase) && !/^[a-z][a-z0-9-]*$/.test(unobase))
     fail(`unobase must be an npm tag (latest, test) or a version: "${unobase}"`);
+  // A folder's name the unobase commands look in (not node_modules, not starting with a dot).
+  const folder = String(data['folder'] ?? 'unobase');
+  if (!/^[a-z0-9][a-z0-9_-]*$/i.test(folder) || folder === 'node_modules')
+    fail(`folder must be a folder's name, as unobase init <folder> takes it: "${folder}"`);
   const pieces = list('pieces', PIECES, [...PIECES]);
   if (pieces.includes('email') && !pieces.includes('jobs')) fail('pieces: email needs jobs');
 
@@ -94,5 +100,6 @@ export function loadTestcase(id: string): Testcase {
     pieces,
     os: list('os', SYSTEMS, ['ubuntu']),
     unobase,
+    folder,
   };
 }
