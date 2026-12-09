@@ -1,4 +1,4 @@
-# A builder who uses pnpm and Express: `unobase create` makes the project, pnpm installs and runs it.
+# A builder who uses pnpm and Express: `pnpm exec unobase init` makes its unobase/ folder, pnpm installs and runs it.
 name: pnpm, standalone, Express, every piece
 packageManager: pnpm
 monorepo: none

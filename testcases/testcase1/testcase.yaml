@@ -1,4 +1,4 @@
-# A builder starts from nothing: npm, no monorepo tool, `unobase create` makes the project.
+# A builder starts from nothing: npm, no monorepo tool; their package.json, then `npx unobase init` makes its unobase/ folder.
 name: npm, standalone, Hono, every piece
 packageManager: npm
 monorepo: none

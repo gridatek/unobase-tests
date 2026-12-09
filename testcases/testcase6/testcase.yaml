@@ -1,4 +1,4 @@
-# A builder who uses Bun as the package manager: `bunx @unobase/cli create`, every piece. Node runs the backend.
+# A builder who uses Bun as the package manager: `bun x unobase init`, every piece. Node runs the backend.
 name: bun, standalone, Hono, every piece
 packageManager: bun
 monorepo: none
