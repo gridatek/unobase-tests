@@ -1,11 +1,11 @@
 # A builder with an Nx workspace (create-nx-workspace): `nx add @unobase/nx`, then from the root
 # `nx g @unobase/nx:project packages/my-app`; the services and the migrations through Nx (`nx run my-app-unobase:up`),
 # the API types too.
-name: npm, Nx workspace, Hono, every piece
+name: npm, Nx workspace, Hono, every feature
 packageManager: npm
 monorepo: nx
 layout: workspace
 framework: hono
-pieces: [auth, rpc, storage, realtime, jobs, email, openapi, admin]
+features: [auth, rpc, storage, realtime, jobs, email, openapi, admin]
 os: [ubuntu]
 unobase: test

@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 import { ADAPTERS, backendFiles, devLibraries, FRAMEWORK_LIBRARIES } from '../backend.ts';
 import { type Context, TURBO_TASKS } from '../context.ts';
-import { PIECES } from '../testcase.ts';
+import { FEATURES } from '../testcase.ts';
 import { NotWritten, type Step } from './step.ts';
 
 /** How long the runner waits for npm to serve a version right after its release. */
@@ -45,9 +45,9 @@ async function unobaseDependencies(ctx: Context, name: string): Promise<string[]
     .map((dependency) => dependency.slice('@unobase/'.length));
 }
 
-/** The @unobase packages the builder's backend uses: core, its pieces, its framework's adapter. */
+/** The @unobase packages the builder's backend uses: core, its features, its framework's adapter. */
 function backendPackages(ctx: Context): string[] {
-  return ['core', ...ctx.testcase.pieces, ADAPTERS[ctx.testcase.framework]];
+  return ['core', ...ctx.testcase.features, ADAPTERS[ctx.testcase.framework]];
 }
 
 /**
@@ -156,7 +156,7 @@ export const install: Step = {
     // test case's framework): those too.
     const used = new Set([...packages, 'cli']);
     if (ctx.testcase.monorepo === 'nx') used.add('nx');
-    if (ctx.testcase.pieces.includes('admin')) {
+    if (ctx.testcase.features.includes('admin')) {
       used.add('admin-backend');
       for (const name of await unobaseDependencies(ctx, 'admin-backend')) used.add(name);
     }
@@ -188,10 +188,10 @@ export const install: Step = {
       const installed = ctx.readJson(`node_modules/@unobase/${name}/package.json`, ctx.root).version;
       ctx.check(`@unobase/${name} ${ctx.version} is installed`, installed === ctx.version, installed);
     }
-    // Only the pieces asked for.
+    // Only the features asked for.
     const pkg = ctx.readJson('package.json', ctx.root);
-    for (const piece of PIECES.filter((p) => !ctx.testcase.pieces.includes(p))) {
-      ctx.check(`package.json doesn't list @unobase/${piece}`, !pkg.dependencies?.[`@unobase/${piece}`]);
+    for (const feature of FEATURES.filter((p) => !ctx.testcase.features.includes(p))) {
+      ctx.check(`package.json doesn't list @unobase/${feature}`, !pkg.dependencies?.[`@unobase/${feature}`]);
     }
   },
 };
@@ -354,7 +354,7 @@ export const backend: Step = {
   name: 'The backend the builder writes, typechecked',
   async action(ctx) {
     for (const [path, content] of Object.entries(
-      backendFiles(ctx.testcase.framework, ctx.testcase.pieces),
+      backendFiles(ctx.testcase.framework, ctx.testcase.features),
     )) {
       ctx.writeText(path, content);
     }

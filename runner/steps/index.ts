@@ -1,5 +1,5 @@
 /**
- * A test case's steps, in order: the common ones its testcase.yaml asks for (a piece it doesn't have, no step for it),
+ * A test case's steps, in order: the common ones its testcase.yaml asks for (a feature it doesn't have, no step for it),
  * then its own (testcases/<id>/steps.ts), then stopping everything.
  */
 import { existsSync } from 'node:fs';
@@ -7,13 +7,13 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import type { Testcase } from '../testcase.ts';
-import { dev, email, realtime } from './pieces.ts';
+import { dev, email, realtime } from './features.ts';
 import { backend, init, install, nxPlugin, repository, turboTasks } from './project.ts';
 import { admin, auth, rpc, start, stop, storage } from './running.ts';
 import type { Step } from './step.ts';
 
 export async function plan(testcase: Testcase): Promise<Step[]> {
-  const has = (piece: Testcase['pieces'][number]) => testcase.pieces.includes(piece);
+  const has = (feature: Testcase['features'][number]) => testcase.features.includes(feature);
   // With Nx: the plugin first (nx add), then the project from the workspace's root (nx g @unobase/nx:project).
   // With Turborepo: the builder's tasks, after unobase init.
   const common = [

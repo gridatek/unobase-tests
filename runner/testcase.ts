@@ -11,7 +11,7 @@ export const PACKAGE_MANAGERS = ['npm', 'pnpm', 'yarn', 'bun'] as const;
 export const MONOREPOS = ['none', 'turbo', 'nx'] as const;
 export const LAYOUTS = ['standalone', 'workspace'] as const;
 export const FRAMEWORKS = ['hono', 'express', 'fastify', 'nestjs'] as const;
-export const PIECES = ['auth', 'rpc', 'storage', 'realtime', 'jobs', 'email', 'openapi', 'admin'] as const;
+export const FEATURES = ['auth', 'rpc', 'storage', 'realtime', 'jobs', 'email', 'openapi', 'admin'] as const;
 export const SYSTEMS = ['ubuntu', 'windows', 'macos'] as const;
 
 export interface Testcase {
@@ -28,8 +28,8 @@ export interface Testcase {
   layout: (typeof LAYOUTS)[number];
   /** The framework of the backend the builder writes (runner/backend.ts). */
   framework: (typeof FRAMEWORKS)[number];
-  /** The backend's pieces: the @unobase packages it installs and starts. */
-  pieces: (typeof PIECES)[number][];
+  /** The backend's features: the @unobase packages it installs and starts. */
+  features: (typeof FEATURES)[number][];
   /** Where it runs in CI. */
   os: (typeof SYSTEMS)[number][];
   /** The Unobase version from npm: `latest`, or one like 0.3.0. UB_TESTS_VERSION wins. */
@@ -57,7 +57,7 @@ export function loadTestcase(id: string): Testcase {
   const fail = (message: string): never => {
     throw new Error(`${file}: ${message}`);
   };
-  const known = ['name', 'packageManager', 'monorepo', 'layout', 'framework', 'pieces', 'os', 'unobase', 'folder'];
+  const known = ['name', 'packageManager', 'monorepo', 'layout', 'framework', 'features', 'os', 'unobase', 'folder'];
   for (const key of Object.keys(data))
     if (!known.includes(key)) fail(`unknown key "${key}" (known: ${known.join(', ')})`);
 
@@ -86,8 +86,8 @@ export function loadTestcase(id: string): Testcase {
   const folder = String(data['folder'] ?? 'unobase');
   if (!/^[a-z0-9][a-z0-9_-]*$/i.test(folder) || folder === 'node_modules')
     fail(`folder must be a folder's name, as the unobase commands run in it: "${folder}"`);
-  const pieces = list('pieces', PIECES, [...PIECES]);
-  if (pieces.includes('email') && !pieces.includes('jobs')) fail('pieces: email needs jobs');
+  const features = list('features', FEATURES, [...FEATURES]);
+  if (features.includes('email') && !features.includes('jobs')) fail('features: email needs jobs');
 
   return {
     id,
@@ -97,7 +97,7 @@ export function loadTestcase(id: string): Testcase {
     monorepo: oneOf('monorepo', MONOREPOS, 'none'),
     layout: oneOf('layout', LAYOUTS, 'standalone'),
     framework: oneOf('framework', FRAMEWORKS, 'hono'),
-    pieces,
+    features,
     os: list('os', SYSTEMS, ['ubuntu']),
     unobase,
     folder,

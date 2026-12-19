@@ -1,12 +1,12 @@
 /**
- * The builder's backend, in the test case's framework with its pieces, as docs/backend.md in unobase shows it ("Your
+ * The builder's backend, in the test case's framework with its features, as docs/backend.md in unobase shows it ("Your
  * backend", "Frameworks", "NestJS"): Unobase generates none, the builder writes these few lines. Its files, by path in
  * the builder's repository: backend/src/main.ts next to the Unobase folder, and backend/tsconfig.json.
  */
 import type { Testcase } from './testcase.ts';
 
 type Framework = Testcase['framework'];
-type Piece = Testcase['pieces'][number];
+type Feature = Testcase['features'][number];
 
 /** The adapter of each framework: NestJS runs on Express, and uses Express's. */
 export const ADAPTERS: Record<Framework, 'hono' | 'express' | 'fastify'> = {
@@ -68,16 +68,16 @@ app.get('/custom/hello', async (request) => ({ hello: requireUser(request).email
   },
 };
 
-function main(framework: Framework, pieces: Piece[]): string {
+function main(framework: Framework, features: Feature[]): string {
   const adapter = ADAPTERS[framework];
   const head = `import { resolve } from 'node:path';
 
 import { createBackend } from '@unobase/core';
-${pieces.map((piece) => `import { ${piece} } from '@unobase/${piece}';`).join('\n')}
+${features.map((feature) => `import { ${feature} } from '@unobase/${feature}';`).join('\n')}
 `;
   const backend = `const backend = await createBackend({
   config: resolve(import.meta.dirname, '../config.yaml'), // written by unobase backend-config, from the Unobase folder
-  pieces: [${pieces.map((piece) => `${piece}()`).join(', ')}],
+  features: [${features.map((feature) => `${feature}()`).join(', ')}],
 });`;
   if (framework === 'nestjs') {
     return `${head}import { serve, unobase } from '@unobase/express';
@@ -183,10 +183,10 @@ function tsconfig(framework: Framework): string {
 }
 
 /** The backend's files, by path in the builder's repository (its settings: backend/config.yaml, unobase backend-config's). */
-export function backendFiles(framework: Framework, pieces: Piece[]): Record<string, string> {
+export function backendFiles(framework: Framework, features: Feature[]): Record<string, string> {
   return {
     'backend/tsconfig.json': tsconfig(framework),
-    'backend/src/main.ts': main(framework, pieces),
+    'backend/src/main.ts': main(framework, features),
     ...(framework === 'nestjs'
       ? { 'backend/src/decorators.ts': DECORATORS, 'backend/src/app.module.ts': APP_MODULE }
       : {}),
