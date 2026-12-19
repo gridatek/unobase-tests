@@ -6,4 +6,4 @@ layout: standalone
 framework: fastify
 features: [auth, rpc, storage]
 os: [ubuntu]
-unobase: test
+unobase: latest
