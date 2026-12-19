@@ -6,4 +6,4 @@ layout: standalone
 framework: nestjs
 features: [auth, rpc, storage, realtime, jobs, email, openapi, admin]
 os: [ubuntu]
-unobase: test
+unobase: latest

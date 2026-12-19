@@ -8,4 +8,4 @@ layout: workspace
 framework: hono
 features: [auth, rpc, storage, realtime, jobs, email, openapi, admin]
 os: [ubuntu]
-unobase: test
+unobase: latest
