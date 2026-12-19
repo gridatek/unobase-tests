@@ -1,5 +1,5 @@
 /**
- * The pieces a builder uses from SQL and in dev mode: the backend in dev mode with the API documentation (openapi), an event on
+ * The features a builder uses from SQL and in dev mode: the backend in dev mode with the API documentation (openapi), an event on
  * the user's realtime stream (realtime), an email sent by a background job (jobs, email). Each SQL function is made as
  * the builder makes it: `unobase new function`, then its body written, then `unobase migrate`.
  */
@@ -48,7 +48,7 @@ export const dev: Step = {
   async checks(ctx) {
     const health = await ctx.http('GET', `${ctx.backendUrl}/actuator/health`);
     ctx.check('the backend runs on this machine: UP', health.json?.status === 'UP', health.json);
-    if (ctx.testcase.pieces.includes('openapi')) {
+    if (ctx.testcase.features.includes('openapi')) {
       const spec = await ctx.http('GET', `${ctx.backendUrl}/openapi.json`);
       ctx.check(
         '/openapi.json: an OpenAPI 3 document',
@@ -131,7 +131,7 @@ AS $$
 $$;
 `;
 
-/** A function emails its caller: a job of the jobs piece sends it, Mailpit receives it. */
+/** A function emails its caller: a job of the jobs feature sends it, Mailpit receives it. */
 export const email: Step = {
   name: 'An email, sent by a job (ub_email.send_to_user)',
   async action(ctx) {
