@@ -1,4 +1,4 @@
-# A builder on NestJS (Express underneath): every feature.
+# A builder on NestJS, on Node's own HTTP server (no Express or Fastify): every feature.
 name: npm, standalone, NestJS, every feature
 packageManager: npm
 monorepo: none

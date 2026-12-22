@@ -4,6 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 
+import { writeFunction } from './features.ts';
 import type { Step } from './step.ts';
 
 /**
@@ -54,11 +55,24 @@ export const auth: Step = {
   },
 };
 
+const WELCOME = `-- For visitors too (docs/get-started/backend.md, "Who may call: @public").
+CREATE OR REPLACE FUNCTION public.welcome()
+RETURNS text
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT 'welcome'
+$$;
+
+COMMENT ON FUNCTION public.welcome() IS E'Says welcome.\\n@public';
+`;
+
 /** A new SQL function (`unobase new function`), migrated, then called at /rpc; and its TypeScript types. */
 export const rpc: Step = {
   name: 'An SQL function over RPC (unobase new function, migrate)',
   async action(ctx) {
     await ctx.runUnobase('new function hello');
+    await writeFunction(ctx, 'welcome', WELCOME);
     await ctx.runUnobase('migrate');
     // Outside dev mode, the backend reads the functions when it starts.
     await ctx.startBackend();
@@ -72,9 +86,15 @@ export const rpc: Step = {
       hello.status === 200 && hello.json === 'TODO',
       hello.text,
     );
-    // /rpc is open: a function decides about anonymous callers (ub_auth.user_id() is null), this one answers them.
+    // A function needs a login, unless its comment says @public.
     const anonymous = await ctx.http('POST', `${ctx.backendUrl}/rpc/hello`, { json: {} });
-    ctx.check('/rpc/hello answers an anonymous caller too', anonymous.status === 200, anonymous.status);
+    ctx.check('/rpc/hello without a token: 401', anonymous.status === 401, anonymous.status);
+    const visitor = await ctx.http('POST', `${ctx.backendUrl}/rpc/welcome`, { json: {} });
+    ctx.check(
+      '/rpc/welcome, @public, answers without a token',
+      visitor.status === 200 && visitor.json === 'welcome',
+      visitor.text,
+    );
     const missing = await ctx.http('POST', `${ctx.backendUrl}/rpc/no_such_function`, { json: {}, auth: true });
     ctx.check('a function that does not exist: 404', missing.status === 404, missing.status);
     const types = ctx.readText('types.ts');
