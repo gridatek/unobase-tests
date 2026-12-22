@@ -10,7 +10,7 @@ import type { Context } from '../context.ts';
 import type { Step } from './step.ts';
 
 /** `unobase new function <name>`, then its file rewritten with this SQL: what the builder writes in their editor. */
-async function writeFunction(ctx: Context, name: string, sql: string): Promise<void> {
+export async function writeFunction(ctx: Context, name: string, sql: string): Promise<void> {
   await ctx.runUnobase(`new function ${name}`);
   const functions = `${ctx.testcase.folder}/db/functions`;
   const file = readdirSync(join(ctx.project, functions)).find((f) => f.endsWith(`_${name}.sql`));
