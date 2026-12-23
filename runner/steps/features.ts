@@ -80,13 +80,13 @@ export const dev: Step = {
 };
 
 const NOTIFY_ME = `-- Tells the caller, on their realtime stream (docs/realtime.md): an event in the same transaction.
-CREATE OR REPLACE FUNCTION public.notify_me(message text)
+CREATE OR REPLACE FUNCTION fn.notify_me(message text)
 RETURNS text
 LANGUAGE plpgsql
 VOLATILE
 AS $$
 BEGIN
-    PERFORM ub_realtime.notify_user(ub_auth.user_id(), 'noted', jsonb_build_object('message', message));
+    PERFORM ub.notify_user(ub.user_id(), 'noted', jsonb_build_object('message', message));
     RETURN 'sent';
 END
 $$;
@@ -94,7 +94,7 @@ $$;
 
 /** A function publishes to the caller's realtime stream: the event arrives on GET /realtime/events. */
 export const realtime: Step = {
-  name: 'A realtime event (ub_realtime.notify_user)',
+  name: 'A realtime event (ub.notify_user)',
   async action(ctx) {
     await writeFunction(ctx, 'notify_me', NOTIFY_ME);
     await migrateAndRestart(ctx);
@@ -122,18 +122,18 @@ export const realtime: Step = {
 };
 
 const EMAIL_ME = `-- Emails the caller (docs/email.md): a background job, sent after the transaction commits.
-CREATE OR REPLACE FUNCTION public.email_me(subject text)
+CREATE OR REPLACE FUNCTION fn.email_me(subject text)
 RETURNS bigint
 LANGUAGE sql
 VOLATILE
 AS $$
-    SELECT ub_email.send_to_user(ub_auth.user_id(), subject, 'Hello from unobase-tests.')
+    SELECT ub.send_email_to_user(ub.user_id(), subject, 'Hello from unobase-tests.')
 $$;
 `;
 
 /** A function emails its caller: a job of the jobs feature sends it, Mailpit receives it. */
 export const email: Step = {
-  name: 'An email, sent by a job (ub_email.send_to_user)',
+  name: 'An email, sent by a job (ub.send_email_to_user)',
   async action(ctx) {
     await writeFunction(ctx, 'email_me', EMAIL_ME);
     await migrateAndRestart(ctx);
