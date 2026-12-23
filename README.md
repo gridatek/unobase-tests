@@ -52,9 +52,9 @@ Each step does what the builder does (`action`), then its checks; the first chec
 | Dev mode (`unobase up`, then the backend with `UB_DEV_MODE=true`) | The backend on this machine (`node --watch`) is `UP`; with openapi, `/openapi.json` and `/docs`; stopping it stops it |
 | Start it (`unobase up`, then `node src/main.ts`) | The backend, run with Node outside dev mode as a server runs it, is `UP`; restarted after each `unobase migrate` (it reads the functions when it starts) |
 | Sign up and log in (auth) | A session token; `/auth/me` knows the user, and refuses without a token; the backend's own route (`/custom/hello`, through the adapter) knows the user, and refuses without a token |
-| An SQL function over RPC (rpc) | `unobase new function`, `migrate`: `/rpc/hello` answers the user, and refuses without a token; one whose comment says `@public` answers without; an unknown one is a 404; its TypeScript types |
-| A realtime event (realtime) | A function (`unobase new function`, then written) calls `ub_realtime.notify_user`: the user's stream refuses no token, opens, is `ready`, gets the event with its payload |
-| An email, sent by a job (jobs, email) | A function calls `ub_email.send_to_user`: Mailpit receives it, sent to the user |
+| An SQL function over RPC (rpc) | `unobase new function`, `migrate`: `/rpc/hello` answers the user, and refuses without a token; one whose comment says `@public` answers without; an unknown one is a 404, and so is one in `public` (only the `fn` schema is the API); `ub.require_role('admin')` refuses a user without the role (403); its TypeScript types |
+| A realtime event (realtime) | A function (`unobase new function`, then written) calls `ub.notify_user`: the user's stream refuses no token, opens, is `ready`, gets the event with its payload |
+| An email, sent by a job (jobs, email) | A function calls `ub.send_email_to_user`: Mailpit receives it, sent to the user |
 | A file up and down (storage) | Listed, downloaded: the same bytes |
 | The admin (`unobase admin`, admin) | The page at `/admin/`, its `config.json`, the API in dev mode |
 | Stop it (`unobase db-reset`) | No container left |

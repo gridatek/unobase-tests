@@ -56,7 +56,7 @@ export const auth: Step = {
 };
 
 const WELCOME = `-- For visitors too (docs/get-started/backend.md, "Who may call: @public").
-CREATE OR REPLACE FUNCTION public.welcome()
+CREATE OR REPLACE FUNCTION fn.welcome()
 RETURNS text
 LANGUAGE sql
 STABLE
@@ -64,7 +64,30 @@ AS $$
     SELECT 'welcome'
 $$;
 
-COMMENT ON FUNCTION public.welcome() IS E'Says welcome.\\n@public';
+COMMENT ON FUNCTION fn.welcome() IS E'Says welcome.\\n@public';
+`;
+
+const INTERNAL = `-- Outside fn, the API's schema: the builder's own, never at /rpc (docs/database/database-structure.md).
+CREATE OR REPLACE FUNCTION public.internal()
+RETURNS text
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT 'internal'
+$$;
+`;
+
+const ADMINS_ONLY = `-- Refuses a caller without the role (docs/auth/authentication.md, "Roles").
+CREATE OR REPLACE FUNCTION fn.admins_only()
+RETURNS text
+LANGUAGE plpgsql
+STABLE
+AS $$
+BEGIN
+    PERFORM ub.require_role('admin');
+    RETURN 'admin';
+END
+$$;
 `;
 
 /** A new SQL function (`unobase new function`), migrated, then called at /rpc; and its TypeScript types. */
@@ -73,6 +96,8 @@ export const rpc: Step = {
   async action(ctx) {
     await ctx.runUnobase('new function hello');
     await writeFunction(ctx, 'welcome', WELCOME);
+    await writeFunction(ctx, 'internal', INTERNAL);
+    await writeFunction(ctx, 'admins_only', ADMINS_ONLY);
     await ctx.runUnobase('migrate');
     // Outside dev mode, the backend reads the functions when it starts.
     await ctx.startBackend();
@@ -97,6 +122,10 @@ export const rpc: Step = {
     );
     const missing = await ctx.http('POST', `${ctx.backendUrl}/rpc/no_such_function`, { json: {}, auth: true });
     ctx.check('a function that does not exist: 404', missing.status === 404, missing.status);
+    const internal = await ctx.http('POST', `${ctx.backendUrl}/rpc/internal`, { json: {}, auth: true });
+    ctx.check('a function in public, not in fn: 404', internal.status === 404, internal.status);
+    const refused = await ctx.http('POST', `${ctx.backendUrl}/rpc/admins_only`, { json: {}, auth: true });
+    ctx.check("ub.require_role('admin') refuses a user without the role: 403", refused.status === 403, refused.text);
     const types = ctx.readText('types.ts');
     ctx.check('types.ts has hello', types.includes('hello: { args'));
   },
