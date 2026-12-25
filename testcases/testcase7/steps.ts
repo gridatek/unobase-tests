@@ -11,7 +11,7 @@ export const steps: Step[] = [
   {
     name: 'The types through Nx (nx run my-app-unobase:types)',
     async action(ctx) {
-      // As the builder writes it in unobase.yaml (docs/configuration.md in unobase): from the Unobase folder, so ../ for
+      // As the builder writes it in unobase.yaml (docs/get-started/configuration.md in unobase): from the Unobase folder, so ../ for
       // the project's folder.
       appendFileSync(
         join(ctx.unobaseDir, 'unobase.yaml'),
