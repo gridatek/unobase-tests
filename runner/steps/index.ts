@@ -27,7 +27,7 @@ export async function plan(testcase: Testcase): Promise<Step[]> {
     start,
   ];
   // Signing up needs auth; calling a function or uploading a file needs a user. The realtime event and the email are
-  // sent by SQL functions the user calls: they need rpc too.
+  // sent by SQL functions the user calls: they need rpc too. The admin's routes need a user with the role.
   if (has('auth')) {
     common.push(auth);
     if (has('rpc')) {

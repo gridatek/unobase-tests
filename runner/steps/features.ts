@@ -42,21 +42,21 @@ export const dev: Step = {
       cwd: join(ctx.project, 'backend'),
       env: { UB_DEV_MODE: 'true' },
     });
-    await ctx.waitFor(`${ctx.backendUrl}/actuator/health`, 180_000, () => dev.output());
+    await ctx.waitFor(`${ctx.backendUrl}/api/health`, 180_000, () => dev.output());
     ctx.devProcess = dev;
   },
   async checks(ctx) {
-    const health = await ctx.http('GET', `${ctx.backendUrl}/actuator/health`);
+    const health = await ctx.http('GET', `${ctx.backendUrl}/api/health`);
     ctx.check('the backend runs on this machine: UP', health.json?.status === 'UP', health.json);
     if (ctx.testcase.features.includes('openapi')) {
-      const spec = await ctx.http('GET', `${ctx.backendUrl}/openapi.json`);
+      const spec = await ctx.http('GET', `${ctx.backendUrl}/api/openapi.json`);
       ctx.check(
-        '/openapi.json: an OpenAPI 3 document',
+        '/api/openapi.json: an OpenAPI 3 document',
         spec.status === 200 && String(spec.json?.openapi).startsWith('3.'),
         spec.status === 200 ? spec.json?.openapi : spec.status,
       );
-      const docs = await ctx.http('GET', `${ctx.backendUrl}/docs`);
-      ctx.check('/docs: the documentation page', docs.status === 200 && /<html/i.test(docs.text), docs.status);
+      const docs = await ctx.http('GET', `${ctx.backendUrl}/api/docs`);
+      ctx.check('/api/docs: the documentation page', docs.status === 200 && /<html/i.test(docs.text), docs.status);
     }
     await ctx.devProcess?.stop();
     ctx.devProcess = undefined;
@@ -64,14 +64,14 @@ export const dev: Step = {
     const until = Date.now() + 30_000;
     while (
       Date.now() < until &&
-      (await fetch(`${ctx.backendUrl}/actuator/health`).then(
+      (await fetch(`${ctx.backendUrl}/api/health`).then(
         () => true,
         () => false,
       ))
     ) {
       await new Promise((r) => setTimeout(r, 1000));
     }
-    const stillUp = await fetch(`${ctx.backendUrl}/actuator/health`).then(
+    const stillUp = await fetch(`${ctx.backendUrl}/api/health`).then(
       () => true,
       () => false,
     );
@@ -79,7 +79,7 @@ export const dev: Step = {
   },
 };
 
-const NOTIFY_ME = `-- Tells the caller, on their realtime stream (docs/realtime.md): an event in the same transaction.
+const NOTIFY_ME = `-- Tells the caller, on their realtime stream (docs/features/realtime.md): an event in the same transaction.
 CREATE OR REPLACE FUNCTION fn.notify_me(message text)
 RETURNS text
 LANGUAGE plpgsql
@@ -92,7 +92,7 @@ END
 $$;
 `;
 
-/** A function publishes to the caller's realtime stream: the event arrives on GET /realtime/events. */
+/** A function publishes to the caller's realtime stream: the event arrives on GET /api/realtime/events. */
 export const realtime: Step = {
   name: 'A realtime event (ub.notify_user)',
   async action(ctx) {
@@ -100,17 +100,17 @@ export const realtime: Step = {
     await migrateAndRestart(ctx);
   },
   async checks(ctx) {
-    const anonymous = await fetch(`${ctx.backendUrl}/realtime/events`);
+    const anonymous = await fetch(`${ctx.backendUrl}/api/realtime/events`);
     await anonymous.body?.cancel();
     ctx.check('the stream without a token: 401', anonymous.status === 401, anonymous.status);
     const stream = await ctx.events();
     ctx.check('the stream opens: 200', stream.status === 200, stream.status);
     ctx.check('it says it is live (ready)', (await stream.waitFor('ready', 15_000)) !== null, stream.received);
-    const call = await ctx.http('POST', `${ctx.backendUrl}/rpc/notify_me`, {
+    const call = await ctx.http('POST', `${ctx.backendUrl}/api/rpc/notify_me`, {
       json: { message: 'hello realtime' },
       auth: true,
     });
-    ctx.check('/rpc/notify_me answers', call.status === 200, call.text);
+    ctx.check('/api/rpc/notify_me answers', call.status === 200, call.text);
     const event = await stream.waitFor('noted', 15_000);
     ctx.check(
       'the event arrives, with its payload',
@@ -121,7 +121,7 @@ export const realtime: Step = {
   },
 };
 
-const EMAIL_ME = `-- Emails the caller (docs/email.md): a background job, sent after the transaction commits.
+const EMAIL_ME = `-- Emails the caller (docs/features/email.md): a background job, sent after the transaction commits.
 CREATE OR REPLACE FUNCTION fn.email_me(subject text)
 RETURNS bigint
 LANGUAGE sql
@@ -140,8 +140,8 @@ export const email: Step = {
   },
   async checks(ctx) {
     const subject = `unobase-tests ${Date.now()}`;
-    const call = await ctx.http('POST', `${ctx.backendUrl}/rpc/email_me`, { json: { subject }, auth: true });
-    ctx.check('/rpc/email_me answers with the job', call.status === 200, call.text);
+    const call = await ctx.http('POST', `${ctx.backendUrl}/api/rpc/email_me`, { json: { subject }, auth: true });
+    ctx.check('/api/rpc/email_me answers with the job', call.status === 200, call.text);
     // The job runs in the backend, then Mailpit has it: its API lists the messages, newest first.
     const until = Date.now() + 60_000;
     let message: any;

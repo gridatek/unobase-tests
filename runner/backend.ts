@@ -25,7 +25,7 @@ export const FRAMEWORK_LIBRARIES: Record<Framework, string[]> = {
   hono: [],
   express: [],
   fastify: [],
-  nestjs: ['@nestjs/platform-node@^12.6.3', '@swc/core@^1.16.30'],
+  nestjs: ['@nestjs/platform-node@^12.7.6', '@swc/core@^1.16.30'],
 };
 
 /** What the typecheck needs: TypeScript, Node's types, and Express's, which has none of its own. */
@@ -55,7 +55,7 @@ import { Hono } from 'hono';`,
 const unobase = await mountUnobase(app, ${options});
 app.onError(unobaseErrorHandler(unobase));
 app.notFound(unobaseNotFoundHandler());
-app.get('/custom/hello', (c) => c.json({ hello: c.var.unobase.requireUser().email }));
+app.get('/api/hello', (c) => c.json({ hello: c.var.unobase.requireUser().email }));
 
 const server = createServer(getRequestListener(app.fetch));
 ${LISTEN}`,
@@ -68,7 +68,7 @@ import express from 'express';`,
     app: (options) => `const app = express();
 const unobase = await mountUnobase(app, ${options});
 app.use(express.json()); // after it: the framework's routes read their own bodies
-app.get('/custom/hello', (req, res) => {
+app.get('/api/hello', (req, res) => {
   res.json({ hello: req.unobase.requireUser().email });
 });
 app.use(unobaseNotFoundHandler()); // last: after the routes
@@ -84,7 +84,7 @@ import Fastify from 'fastify';`,
 await app.register(unobasePlugin, ${options});
 app.setErrorHandler(unobaseErrorHandler(app.unobase));
 app.setNotFoundHandler(unobaseNotFoundHandler());
-app.get('/custom/hello', async (request) => ({ hello: request.unobase.requireUser().email }));
+app.get('/api/hello', async (request) => ({ hello: request.unobase.requireUser().email }));
 
 await app.listen({ port: app.unobase.config.port });
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => void app.close());`,
@@ -165,7 +165,7 @@ export class Greeter {
   }
 }
 
-@Controller('custom')
+@Controller('api')
 export class HelloController {
   constructor(private readonly greeter: Greeter) {}
 

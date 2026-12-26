@@ -63,7 +63,7 @@ export const PACKAGE_MANAGER: Record<Testcase['packageManager'], PackageManager>
   },
 };
 
-/** A realtime stream (GET /realtime/events), read as the client reads it: with fetch and the session token. */
+/** A realtime stream (GET /api/realtime/events), read as the client reads it: with fetch and the session token. */
 export interface EventStream {
   /** Its answer's status: 200 when the stream is open. */
   readonly status: number;
@@ -74,7 +74,7 @@ export interface EventStream {
   close(): void;
 }
 
-/** A process left running (the admin backend…): its output goes to its own log file. */
+/** A process left running (the backend…): its output goes to its own log file. */
 export interface Background {
   readonly log: string;
   output(): string;
@@ -82,13 +82,13 @@ export interface Background {
 }
 
 /** The unobase commands that @unobase/nx makes targets of: with Nx, run as `nx run <project>-unobase:<command>`. */
-const NX_TARGETS = ['up', 'down', 'migrate', 'db-reset', 'admin', 'backend-config'];
+const NX_TARGETS = ['up', 'down', 'migrate', 'db-reset', 'backend-config'];
 
 /**
  * The unobase commands a Turborepo builder makes tasks of (scripts `unobase:<command>` in the project's package.json,
  * the tasks in turbo.json): run as `turbo run unobase:<command> --filter=my-app`.
  */
-export const TURBO_TASKS = ['up', 'down', 'migrate', 'db-reset', 'admin', 'config'];
+export const TURBO_TASKS = ['up', 'down', 'migrate', 'db-reset', 'config'];
 
 export class Context {
   /** The Unobase project's folder, once a step made it. */
@@ -108,11 +108,10 @@ export class Context {
   /** The backend run with Node outside dev mode, while it runs. */
   backendProcess: Background | undefined;
   /**
-   * The project's backend and admin backend, and Mailpit's API (the emails): at the ports `unobase init` wrote in
+   * The project's backend, and Mailpit's API (the emails): at the ports `unobase init` wrote in
    * unobase/unobase-local.yaml ({@link readPorts}).
    */
   backendUrl = '';
-  adminUrl = '';
   mailUrl = '';
   readonly testcase: Testcase;
   /** The test case's working folder: empty at the start. */
@@ -139,7 +138,6 @@ export class Context {
   readPorts(): void {
     const local = (parse(this.readText(`${this.testcase.folder}/unobase-local.yaml`)) ?? {}) as {
       backend?: { port?: number };
-      'admin-backend'?: { url?: string };
       services?: { mailpit?: number };
     };
     const url = (port: number | undefined, key: string) => {
@@ -147,10 +145,6 @@ export class Context {
       return `http://localhost:${port}`;
     };
     this.backendUrl = url(local.backend?.port, 'backend.port');
-    // unobase admin's address: admin-backend.url (unobase#105; services.admin before).
-    const admin = local['admin-backend']?.url;
-    if (!admin) throw new CheckFailed(`${this.testcase.folder}/unobase-local.yaml has no admin-backend.url`);
-    this.adminUrl = admin.replace(/\/$/, '');
     this.mailUrl = url(local.services?.mailpit, 'services.mailpit');
   }
 
@@ -193,7 +187,7 @@ export class Context {
     if (this.backendProcess) {
       await this.backendProcess.stop();
       // It stops cleanly, answering until it has: its port free first, else the health check would find the old one.
-      await this.waitUntilDown(`${this.backendUrl}/actuator/health`, 60_000);
+      await this.waitUntilDown(`${this.backendUrl}/api/health`, 60_000);
     }
     // Its settings first, as a builder does: backend/config.yaml, from the Unobase folder's (backend.config-dir).
     await this.runUnobase('backend-config');
@@ -201,7 +195,7 @@ export class Context {
     const command = process.platform === 'win32' ? 'node src/main.ts' : 'exec node src/main.ts';
     const backend = this.background('backend', command, { cwd: join(this.project, 'backend') });
     this.backendProcess = backend;
-    await this.waitFor(`${this.backendUrl}/actuator/health`, 120_000, () => backend.output());
+    await this.waitFor(`${this.backendUrl}/api/health`, 120_000, () => backend.output());
   }
 
   /** Waits until the URL no longer answers (its process gone); throws after the timeout. */
@@ -358,7 +352,7 @@ export class Context {
   /** Opens the user's realtime stream on these channels (default: the user's own); closed at the end. */
   async events(channels?: string[]): Promise<EventStream> {
     const controller = new AbortController();
-    const url = `${this.backendUrl}/realtime/events${channels ? `?channels=${channels.join(',')}` : ''}`;
+    const url = `${this.backendUrl}/api/realtime/events${channels ? `?channels=${channels.join(',')}` : ''}`;
     const response = await fetch(url, {
       headers: { Authorization: `Bearer ${this.token}`, Accept: 'text/event-stream' },
       signal: controller.signal,

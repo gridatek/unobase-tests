@@ -1,6 +1,7 @@
 /**
  * The builder's repository, the Unobase packages in it, its unobase/ folder (`unobase init`) and the backend the builder
- * writes, typechecked: as a builder does in a terminal and an editor (docs/cli.md and docs/backend.md in unobase).
+ * writes, typechecked: as a builder does in a terminal and an editor (docs/get-started/cli.md and backend.md in
+ * unobase).
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -32,19 +33,6 @@ async function served(ctx: Context, name: string): Promise<boolean> {
   }
 }
 
-/** The @unobase packages a package depends on, as npm lists them (without the scope): [] while npm doesn't know it. */
-async function unobaseDependencies(ctx: Context, name: string): Promise<string[]> {
-  const found = await ctx.run(`npm view @unobase/${name}@${ctx.version} dependencies --json --prefer-online`, {
-    cwd: ctx.dir,
-    allowFailure: true,
-  });
-  if (found.code !== 0 || !found.output.trim()) return [];
-  const dependencies = JSON.parse(found.output) as Record<string, string>;
-  return Object.keys(dependencies)
-    .filter((dependency) => dependency.startsWith('@unobase/'))
-    .map((dependency) => dependency.slice('@unobase/'.length));
-}
-
 /** The @unobase packages the builder's backend uses: core, its features, its framework's adapter. */
 function backendPackages(ctx: Context): string[] {
   return ['core', ...ctx.testcase.features, ADAPTERS[ctx.testcase.framework]];
@@ -52,7 +40,7 @@ function backendPackages(ctx: Context): string[] {
 
 /**
  * The libraries these packages ask for (their peer dependencies), at the versions Unobase tests: the least each one
- * accepts, `>=1.7.29` installed as `^1.7.29` (docs/backend.md in unobase, "Versions").
+ * accepts, `>=1.7.29` installed as `^1.7.29` (docs/get-started/backend.md in unobase, "Versions").
  */
 async function peerLibraries(ctx: Context, packages: string[]): Promise<string[]> {
   const libraries = new Map<string, string>();
@@ -130,8 +118,8 @@ export const repository: Step = {
       ) + '\n',
     );
     if (pm === 'yarn') {
-      // node_modules, as Node and Docker Compose read them (docs/cli.md in unobase); Unobase's releases install the day
-      // they are out, the rest waits for Yarn's one-day minimum age.
+      // node_modules, as Node and Docker Compose read them (docs/get-started/cli.md in unobase); Unobase's releases
+      // install the day they are out, the rest waits for Yarn's one-day minimum age.
       ctx.writeText('.yarnrc.yml', "nodeLinker: node-modules\nnpmPreapprovedPackages:\n  - '@unobase/*'\n");
     }
   },
@@ -152,14 +140,8 @@ export const install: Step = {
     // Right after a release, npm serves each package when it is ready, not all at once: wait for those used. Its
     // version listed is not enough: its file (the tarball) can answer 404 for a while longer (0.4.0: @unobase/realtime
     // and @unobase/fastify, about 20 minutes), and the install fails. Both are waited for.
-    // unobase admin runs @unobase/admin-backend, which brings its own @unobase packages (@unobase/hono, whatever the
-    // test case's framework): those too.
     const used = new Set([...packages, 'cli']);
     if (ctx.testcase.monorepo === 'nx') used.add('nx');
-    if (ctx.testcase.features.includes('admin')) {
-      used.add('admin-backend');
-      for (const name of await unobaseDependencies(ctx, 'admin-backend')) used.add(name);
-    }
     const until = Date.now() + WAIT_MINUTES * 60_000;
     for (const name of used) {
       while (!(await served(ctx, name))) {
@@ -265,8 +247,8 @@ export const init: Step = {
       );
       const targets = Object.keys(project.targets ?? {});
       ctx.check(
-        'its targets: up, down, migrate, db-reset, admin, config',
-        ['up', 'down', 'migrate', 'db-reset', 'admin', 'config'].every((t) => targets.includes(t)),
+        'its targets: up, down, migrate, db-reset, config, backend-config',
+        ['up', 'down', 'migrate', 'db-reset', 'config', 'backend-config'].every((t) => targets.includes(t)),
         targets,
       );
       ctx.check(
@@ -280,8 +262,8 @@ export const init: Step = {
 };
 
 /**
- * `nx add @unobase/nx` (docs/cli.md in unobase, "Nx"): installed; its init generator registers it in nx.json and adds
- * @unobase/cli, which the workspace doesn't have yet, at the plugin's version.
+ * `nx add @unobase/nx` (docs/get-started/cli.md in unobase, "Nx"): installed; its init generator registers it in
+ * nx.json and adds @unobase/cli, which the workspace doesn't have yet, at the plugin's version.
  */
 export const nxPlugin: Step = {
   name: 'The Nx plugin (nx add @unobase/nx)',
@@ -307,8 +289,8 @@ export const nxPlugin: Step = {
 
 /**
  * Turborepo has no plugin: the builder adds the unobase commands as scripts of the project's package.json
- * (`"unobase:up": "unobase up"`…) and as tasks of turbo.json, never cached, the admin persistent (docs/cli.md in
- * unobase, "Turborepo"). From here, the runner runs them with `turbo run unobase:<command> --filter=my-app`.
+ * (`"unobase:up": "unobase up"`…) and as tasks of turbo.json, never cached (docs/get-started/cli.md in unobase,
+ * "Turborepo"). From here, the runner runs them with `turbo run unobase:<command> --filter=my-app`.
  */
 export const turboTasks: Step = {
   name: 'Its Turborepo tasks (the builder adds the scripts and turbo.json tasks)',
@@ -320,26 +302,16 @@ export const turboTasks: Step = {
     ctx.writeText('package.json', JSON.stringify(pkg, null, 2) + '\n');
     const file = join(ctx.root, 'turbo.json');
     const turbo = JSON.parse(readFileSync(file, 'utf8'));
-    for (const c of TURBO_TASKS) {
-      turbo.tasks[`unobase:${c}`] = c === 'admin' ? { cache: false, persistent: true } : { cache: false };
-    }
+    for (const c of TURBO_TASKS) turbo.tasks[`unobase:${c}`] = { cache: false };
     writeFileSync(file, JSON.stringify(turbo, null, 2) + '\n');
   },
   async checks(ctx) {
-    const dry = await ctx.run(ctx.pm.exec('turbo run unobase:up unobase:admin --filter=my-app --dry=json'), {
-      cwd: ctx.root,
-    });
+    const dry = await ctx.run(ctx.pm.exec('turbo run unobase:up --filter=my-app --dry=json'), { cwd: ctx.root });
     const tasks: any[] = jsonIn(dry.output).tasks ?? [];
     const up = tasks.find((t) => t.taskId === 'my-app#unobase:up');
-    const admin = tasks.find((t) => t.taskId === 'my-app#unobase:admin');
     const inFolder = `cd ${ctx.testcase.folder} && unobase up`;
     ctx.check(`turbo run unobase:up runs ${inFolder} in my-app`, up?.command === inFolder, up?.command);
     ctx.check('never cached', up?.resolvedTaskDefinition?.cache === false, up?.resolvedTaskDefinition);
-    ctx.check(
-      'unobase:admin keeps running (persistent)',
-      admin?.resolvedTaskDefinition?.persistent === true,
-      admin?.resolvedTaskDefinition,
-    );
     const config = await ctx.run(ctx.unobase('config'), { cwd: ctx.root });
     ctx.check(
       `turbo run unobase:config: the backend's port, ${ctx.backendUrl.split(':').pop()}`,
@@ -349,7 +321,7 @@ export const turboTasks: Step = {
   },
 };
 
-/** The backend the builder writes (runner/backend.ts, from docs/backend.md), typechecked against the packages' types. */
+/** The backend the builder writes (runner/backend.ts), typechecked against the packages' types. */
 export const backend: Step = {
   name: 'The backend the builder writes, typechecked',
   async action(ctx) {
