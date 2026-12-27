@@ -34,12 +34,12 @@ export function devLibraries(framework: Framework): string[] {
 }
 
 /** Hono and Express: the server is the builder's, with realtime's WebSockets on it, and so is its shutdown. */
-const LISTEN = `await unobase.start(server);
-server.listen(unobase.config.port);
+const LISTEN = `await ub.start(server);
+server.listen(ub.config.port);
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.once(signal, () => {
-    server.close(() => void unobase.close());
-    void unobase.stop();
+    server.close(() => void ub.close());
+    void ub.stop();
   });
 }`;
 
@@ -52,10 +52,10 @@ import { getRequestListener } from '@hono/node-server';
 import { mountUnobase, unobaseErrorHandler, unobaseNotFoundHandler } from '@unobase/hono';
 import { Hono } from 'hono';`,
     app: (options) => `const app = new Hono();
-const unobase = await mountUnobase(app, ${options});
-app.onError(unobaseErrorHandler(unobase));
+const ub = await mountUnobase(app, ${options});
+app.onError(unobaseErrorHandler(ub));
 app.notFound(unobaseNotFoundHandler());
-app.get('/api/hello', (c) => c.json({ hello: c.var.unobase.requireUser().email }));
+app.get('/api/hello', (c) => c.json({ hello: ub.getCurrentUserOrThrow().email }));
 
 const server = createServer(getRequestListener(app.fetch));
 ${LISTEN}`,
@@ -66,13 +66,13 @@ ${LISTEN}`,
 import { mountUnobase, unobaseErrorHandler, unobaseNotFoundHandler } from '@unobase/express';
 import express from 'express';`,
     app: (options) => `const app = express();
-const unobase = await mountUnobase(app, ${options});
+const ub = await mountUnobase(app, ${options});
 app.use(express.json()); // after it: the framework's routes read their own bodies
-app.get('/api/hello', (req, res) => {
-  res.json({ hello: req.unobase.requireUser().email });
+app.get('/api/hello', (_req, res) => {
+  res.json({ hello: ub.getCurrentUserOrThrow().email });
 });
 app.use(unobaseNotFoundHandler()); // last: after the routes
-app.use(unobaseErrorHandler(unobase));
+app.use(unobaseErrorHandler(ub));
 
 const server = createServer(app);
 ${LISTEN}`,
@@ -82,11 +82,12 @@ ${LISTEN}`,
 import Fastify from 'fastify';`,
     app: (options) => `const app = Fastify();
 await app.register(unobasePlugin, ${options});
-app.setErrorHandler(unobaseErrorHandler(app.unobase));
+const { ub } = app;
+app.setErrorHandler(unobaseErrorHandler(ub));
 app.setNotFoundHandler(unobaseNotFoundHandler());
-app.get('/api/hello', async (request) => ({ hello: request.unobase.requireUser().email }));
+app.get('/api/hello', async () => ({ hello: ub.getCurrentUserOrThrow().email }));
 
-await app.listen({ port: app.unobase.config.port });
+await app.listen({ port: ub.config.port });
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => void app.close());`,
   },
 };
@@ -102,15 +103,14 @@ const NEST_MAIN = `import 'reflect-metadata';
 
 import { NestFactory } from '@nestjs/core';
 import { NodeAdapter } from '@nestjs/platform-node';
-import type { Unobase } from '@unobase/core';
-import { UNOBASE } from '@unobase/nestjs';
+import { Unobase } from '@unobase/nestjs';
 
 import './decorators.ts'; // from here on, SWC compiles the files Node loads
 
 const { AppModule } = await import('./app.module.ts');
 const app = await NestFactory.create(AppModule, new NodeAdapter());
 app.enableShutdownHooks();
-await app.listen(app.get<Unobase>(UNOBASE).config.port);
+await app.listen(app.get(Unobase).config.port);
 `;
 
 function main(framework: Framework, features: Feature[]): string {

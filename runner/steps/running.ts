@@ -42,11 +42,11 @@ export const auth: Step = {
       json: { email, password: PASSWORD },
     });
     ctx.check('sign-in answers 200', login.status === 200, login.text);
-    ctx.token = login.json?.token ?? '';
+    ctx.token = login.headers.get('set-auth-token') ?? '';
     ctx.email = email;
   },
   async checks(ctx) {
-    ctx.check('sign-in gives a session token', ctx.token.length > 0);
+    ctx.check('sign-in gives a session token (the set-auth-token header)', ctx.token.length > 0);
     const session = await ctx.http('GET', `${ctx.backendUrl}/api/auth/get-session`, { auth: true });
     ctx.check(
       'get-session knows the user',
@@ -92,7 +92,7 @@ LANGUAGE plpgsql
 STABLE
 AS $$
 BEGIN
-    PERFORM ub.require_role('admin');
+    PERFORM ub.has_role_or_throw('admin');
     RETURN 'admin';
 END
 $$;
@@ -110,7 +110,7 @@ export const rpc: Step = {
     // Outside dev mode, the backend reads the functions when it starts.
     await ctx.startBackend();
     // Its paths from the Unobase folder, where it runs: the file in the project folder.
-    await ctx.runUnobase('types --out ../types.ts --name AppFunctions');
+    await ctx.runUnobase('types --out ../types.ts');
   },
   async checks(ctx) {
     const hello = await ctx.http('POST', `${ctx.backendUrl}/api/rpc/hello`, { json: {}, auth: true });
@@ -133,9 +133,9 @@ export const rpc: Step = {
     const internal = await ctx.http('POST', `${ctx.backendUrl}/api/rpc/internal`, { json: {}, auth: true });
     ctx.check('a function in public, not in fn: 404', internal.status === 404, internal.status);
     const refused = await ctx.http('POST', `${ctx.backendUrl}/api/rpc/admins_only`, { json: {}, auth: true });
-    ctx.check("ub.require_role('admin') refuses a user without the role: 403", refused.status === 403, refused.text);
+    ctx.check("ub.has_role_or_throw('admin') refuses a user without the role: 403", refused.status === 403, refused.text);
     const types = ctx.readText('types.ts');
-    ctx.check('types.ts has hello', types.includes('hello: { args'));
+    ctx.check('types.ts has hello', types.includes('hello: {'));
   },
 };
 

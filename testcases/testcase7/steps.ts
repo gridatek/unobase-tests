@@ -1,5 +1,5 @@
 /**
- * The types through Nx: unobase.yaml's types (its file and names) gives the project the targets types and
+ * The types through Nx: unobase.yaml's types (its file) gives the project the targets types and
  * types-check (@unobase/nx); the database is the one the common steps started and migrated.
  */
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
@@ -15,16 +15,13 @@ export const steps: Step[] = [
       // the project's folder.
       appendFileSync(
         join(ctx.unobaseDir, 'unobase.yaml'),
-        '\ntypes:\n  out: ../nx-types.ts\n  name: NxFunctions\n',
+        '\ntypes:\n  out: ../nx-types.ts\n',
       );
       await ctx.run(ctx.pm.exec('nx run my-app-unobase:types'));
     },
     async checks(ctx) {
       const types = ctx.readText('nx-types.ts');
-      ctx.check(
-        'nx-types.ts: NxFunctions, with hello',
-        types.includes('NxFunctions') && types.includes('hello: { args'),
-      );
+      ctx.check('nx-types.ts: Database, with hello', types.includes('Database') && types.includes('hello: {'));
       const check = await ctx.run(ctx.pm.exec('nx run my-app-unobase:types-check'), { allowFailure: true });
       ctx.check('types-check passes: up to date', check.code === 0, check.output.slice(-2000));
       // A change to the types file, and the check fails.
