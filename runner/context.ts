@@ -63,14 +63,15 @@ export const PACKAGE_MANAGER: Record<Testcase['packageManager'], PackageManager>
   },
 };
 
-/** A realtime stream (GET /api/realtime/events), read as the client reads it: with fetch and the session token. */
-export interface EventStream {
-  /** Its answer's status: 200 when the stream is open. */
-  readonly status: number;
-  /** The events received so far: `event:` and the parsed `data:`. */
-  readonly received: { event: string; data: any }[];
-  /** Waits for an event of this name (`ready`, or an `event` whose data.event is the name); null after the timeout. */
-  waitFor(name: string, timeoutMs: number): Promise<{ event: string; data: any } | null>;
+/** A realtime connection (GET /api/realtime/socket): JSON messages (docs/features/realtime.md in unobase, "The socket"). */
+export interface RealtimeSocket {
+  /** The messages received so far. */
+  readonly received: any[];
+  send(message: object): void;
+  /** Waits for a message; null after the timeout. */
+  waitFor(match: (message: any) => boolean, timeoutMs: number): Promise<any>;
+  /** The code it is closed with; null after the timeout. */
+  closed(timeoutMs: number): Promise<number | null>;
   close(): void;
 }
 
@@ -349,79 +350,40 @@ export class Context {
     appendFileSync(this.log, `\n(wrote ${path})\n${content}\n`);
   }
 
-  /** Opens the user's realtime stream on these channels (default: the user's own); closed at the end. */
-  async events(channels?: string[]): Promise<EventStream> {
-    const controller = new AbortController();
-    const url = `${this.backendUrl}/api/realtime/events${channels ? `?channels=${channels.join(',')}` : ''}`;
-    const response = await fetch(url, {
-      headers: { Authorization: `Bearer ${this.token}`, Accept: 'text/event-stream' },
-      signal: controller.signal,
+  /** Opens a realtime connection and logs in with this token; closed at the end. */
+  async socket(token: string): Promise<RealtimeSocket> {
+    const url = `${this.backendUrl.replace(/^http/, 'ws')}/api/realtime/socket`;
+    const socket = new WebSocket(url);
+    const received: any[] = [];
+    let code: number | null = null;
+    socket.addEventListener('message', ({ data }) => {
+      received.push(JSON.parse(String(data)));
+      appendFileSync(this.log, `(realtime) ${data}\n`);
     });
-    appendFileSync(this.log, `\nGET ${url} → ${response.status} (a stream)\n`);
-    const received: { event: string; data: any }[] = [];
-    const waiting = new Set<() => void>();
-    if (response.ok && response.body) {
-      void (async () => {
-        const decoder = new TextDecoder();
-        let buffer = '';
-        try {
-          for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-            buffer += decoder.decode(chunk, { stream: true });
-            let end: number;
-            // Messages end with a blank line; lines are `field: value`, comments start with `:`.
-            // Lines may end with \r\n: made \n first.
-            buffer = buffer.replaceAll('\r\n', '\n');
-            while ((end = buffer.indexOf('\n\n')) !== -1) {
-              const message = buffer.slice(0, end);
-              buffer = buffer.slice(end + 2);
-              let event = 'message';
-              let data = '';
-              for (const line of message.split('\n')) {
-                if (line.startsWith('event:')) event = line.slice(6).trim();
-                else if (line.startsWith('data:')) data += line.slice(5).trim();
-              }
-              if (!data) continue;
-              let parsed: unknown = data;
-              try {
-                parsed = JSON.parse(data);
-              } catch {
-                // Kept as text.
-              }
-              received.push({ event, data: parsed });
-              appendFileSync(this.log, `(event ${event}) ${data}\n`);
-              for (const wake of waiting) wake();
-            }
-          }
-        } catch {
-          // Closed.
-        }
-      })();
-    } else {
-      await response.body?.cancel();
-    }
-    const find = (name: string) =>
-      received.find((e) => e.event === name || (e.event === 'event' && e.data?.event === name)) ?? null;
-    const stream: EventStream = {
-      status: response.status,
-      received,
-      async waitFor(name, timeoutMs) {
-        const until = Date.now() + timeoutMs;
-        while (!find(name) && Date.now() < until) {
-          await new Promise<void>((resolve) => {
-            const wake = () => {
-              waiting.delete(wake);
-              resolve();
-            };
-            waiting.add(wake);
-            setTimeout(wake, 500);
-          });
-        }
-        return find(name);
-      },
-      close: () => controller.abort(),
+    socket.addEventListener('close', (event) => {
+      code = event.code;
+      appendFileSync(this.log, `(realtime closed: ${event.code}) ${event.reason}\n`);
+    });
+    await new Promise<void>((resolve, reject) => {
+      socket.addEventListener('open', () => resolve());
+      socket.addEventListener('error', () => reject(new CheckFailed(`${url} does not open`)));
+    });
+    appendFileSync(this.log, `\nGET ${url} (open)\n`);
+    this.onCleanup(async () => socket.close());
+    const until = async <T>(found: () => T | null, timeoutMs: number): Promise<T | null> => {
+      const end = Date.now() + timeoutMs;
+      while (found() === null && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
+      return found();
     };
-    this.onCleanup(async () => stream.close());
-    return stream;
+    const send = (message: object) => socket.send(JSON.stringify(message));
+    send({ type: 'auth', token });
+    return {
+      received,
+      send,
+      waitFor: (match, timeoutMs) => until(() => received.find(match) ?? null, timeoutMs),
+      closed: (timeoutMs) => until(() => code, timeoutMs),
+      close: () => socket.close(),
+    };
   }
 
   /** A text file of the project (or of `from`, the repository's root…): a failed check when it is missing. */

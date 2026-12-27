@@ -1,6 +1,6 @@
 /**
- * The features a builder uses from SQL and in dev mode: the backend in dev mode with the API documentation (openapi), an event on
- * the user's realtime stream (realtime), an email sent by a background job (jobs, email). Each SQL function is made as
+ * The features a builder uses from SQL and in dev mode: the backend in dev mode with the API documentation (openapi), a message in
+ * the user's own channel (realtime), an email sent by a background job (jobs, email). Each SQL function is made as
  * the builder makes it: `unobase new function`, then its body written, then `unobase migrate`.
  */
 import { readdirSync } from 'node:fs';
@@ -79,7 +79,7 @@ export const dev: Step = {
   },
 };
 
-const NOTIFY_ME = `-- Tells the caller, on their realtime stream (docs/features/realtime.md): an event in the same transaction.
+const NOTIFY_ME = `-- Tells the caller, in their own channel (docs/features/realtime.md): a message in the same transaction.
 CREATE OR REPLACE FUNCTION fn.notify_me(message text)
 RETURNS text
 LANGUAGE plpgsql
@@ -92,32 +92,35 @@ END
 $$;
 `;
 
-/** A function publishes to the caller's realtime stream: the event arrives on GET /api/realtime/events. */
+/** A function publishes to the caller's own channel, `user`: the message arrives on GET /api/realtime/socket. */
 export const realtime: Step = {
-  name: 'A realtime event (ub.notify_user)',
+  name: 'A realtime message (ub.notify_user)',
   async action(ctx) {
     await writeFunction(ctx, 'notify_me', NOTIFY_ME);
     await migrateAndRestart(ctx);
   },
   async checks(ctx) {
-    const anonymous = await fetch(`${ctx.backendUrl}/api/realtime/events`);
-    await anonymous.body?.cancel();
-    ctx.check('the stream without a token: 401', anonymous.status === 401, anonymous.status);
-    const stream = await ctx.events();
-    ctx.check('the stream opens: 200', stream.status === 200, stream.status);
-    ctx.check('it says it is live (ready)', (await stream.waitFor('ready', 15_000)) !== null, stream.received);
+    const stranger = await ctx.socket('not-a-token');
+    const code = await stranger.closed(15_000);
+    ctx.check('the socket with a wrong token: closed, 4401', code === 4401, code ?? stranger.received);
+    const socket = await ctx.socket(ctx.token);
+    const ready = await socket.waitFor((m) => m.type === 'ready', 15_000);
+    ctx.check('the socket knows the user (ready)', ready?.user?.email === ctx.email, socket.received);
+    socket.send({ type: 'join', channel: 'user' });
+    const joined = await socket.waitFor((m) => m.type === 'joined' && m.channel === 'user', 15_000);
+    ctx.check("it joins the user's own channel (joined)", joined !== null, socket.received);
     const call = await ctx.http('POST', `${ctx.backendUrl}/api/rpc/notify_me`, {
       json: { message: 'hello realtime' },
       auth: true,
     });
     ctx.check('/api/rpc/notify_me answers', call.status === 200, call.text);
-    const event = await stream.waitFor('noted', 15_000);
+    const message = await socket.waitFor((m) => m.type === 'message' && m.event === 'noted', 15_000);
     ctx.check(
-      'the event arrives, with its payload',
-      event?.data?.channel === 'user' && event.data.payload?.message === 'hello realtime',
-      event ?? stream.received,
+      'the message arrives, with its payload',
+      message?.channel === 'user' && message.payload?.message === 'hello realtime',
+      message ?? socket.received,
     );
-    stream.close();
+    socket.close();
   },
 };
 
