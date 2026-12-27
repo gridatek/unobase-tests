@@ -42,11 +42,11 @@ export const auth: Step = {
       json: { email, password: PASSWORD },
     });
     ctx.check('sign-in answers 200', login.status === 200, login.text);
-    ctx.token = login.json?.token ?? '';
+    ctx.token = login.headers.get('set-auth-token') ?? '';
     ctx.email = email;
   },
   async checks(ctx) {
-    ctx.check('sign-in gives a session token', ctx.token.length > 0);
+    ctx.check('sign-in gives a session token (the set-auth-token header)', ctx.token.length > 0);
     const session = await ctx.http('GET', `${ctx.backendUrl}/api/auth/get-session`, { auth: true });
     ctx.check(
       'get-session knows the user',
