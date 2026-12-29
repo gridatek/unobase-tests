@@ -76,3 +76,5 @@ UB_TESTS_VERSION=test npm test         # the test version published last (docs/g
 Each test case runs in an empty folder of the system's temporary folder (`UB_TESTS_WORKDIR` to choose another): its `commands.log` has every command, HTTP call and output, and each process left running has its own log.
 
 In CI (`.github/workflows/testcases.yml`): on changes here, every night, after a Unobase release (`repository_dispatch`, type `unobase-released`, with `{ "version": "…" }`), and by hand with a version or an npm tag (`test`: the test version published last, `gh workflow run testcases.yml -f version=test`). Each test case on each of its systems is a job of its own; a failure keeps its logs as an artifact.
+
+CI also types [Unobase's quick start](https://github.com/gridatek/unobase#quick-start), "Your first table" and "Frontend and backend apart" word for word, and opens their pages in a browser: the docs of the latest version on npm, with what npm serves that day (`create-react-router@latest`…), by Unobase's own `tools/quick-start.ts`.
